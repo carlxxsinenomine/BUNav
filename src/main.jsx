@@ -20,6 +20,7 @@ function App() {
   )
 }
 
+// Parang main() method lang ng Java
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />
