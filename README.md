@@ -1,7 +1,7 @@
 REQUIRED: 
 [DOCs](https://react-leaflet.js.org/docs/start-installation/)
-###npm install react@rc react-dom@rc leaflet
-###npm install react-leaflet@next
+### npm install react@rc react-dom@rc leaflet
+### npm install react-leaflet@next
 
 *After installing walaahhh, ala lng*
 
