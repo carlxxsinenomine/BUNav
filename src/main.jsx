@@ -1,10 +1,10 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import Three3DMap from './components/map'
+import Map from './components/Three3DMap'
 import './App.css'
 
 function App() {
-  return <Three3DMap />
+  return <Map />
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
