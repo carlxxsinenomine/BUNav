@@ -126,6 +126,20 @@
         ],
         "type": "Point"
       }
+    },
+    {
+      "id": "Lab2IrrUsww7IzXvcwCPAPZzyewRc08H",
+      "type": "Feature",
+      "properties": {
+        "label": "BUPC Main Gate"
+      },
+      "geometry": {
+        "coordinates": [
+          123.48660835368372,
+          13.295455492305322
+        ],
+        "type": "Point"
+      }
     }
   ]
 }

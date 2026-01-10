@@ -3,6 +3,7 @@ import mapboxgl from 'mapbox-gl'
 import MapboxDraw from '@mapbox/mapbox-gl-draw'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
+import SearchBar from './SearchBar'
 
 export default function Map() {
   const containerRef = useRef(null)
@@ -258,11 +259,6 @@ export default function Map() {
     }
   }, [])
 
-  // Load colored buildings from storage on component mount
-  useEffect(() => {
-    loadColoredBuildingsFromStorage()
-  }, [])
-
   // Update colored buildings when state changes
   useEffect(() => {
     if (mapRef.current && mapRef.current.getSource('colored-buildings')) {
@@ -405,42 +401,17 @@ export default function Map() {
 
     const updatedBuildings = [...coloredBuildings, newBuilding]
     setColoredBuildings(updatedBuildings)
-
-    // Save to localStorage
-    saveColoredBuildingsToStorage(updatedBuildings)
+    saveBuildingsToJSON(updatedBuildings)
 
     console.log(`Building "${buildingInput.name}" colored as ${buildingInput.color}`)
     setShowBuildingModal(false)
     setBuildingInput({ name: '', color: '#ff0000' })
   }
 
-  const saveColoredBuildingsToStorage = (buildings) => {
+  const saveBuildingsToJSON = (buildings) => {
     const geojson = {
       type: 'FeatureCollection',
       features: buildings,
-    }
-    localStorage.setItem('colored_buildings', JSON.stringify(geojson))
-  }
-
-  const loadColoredBuildingsFromStorage = () => {
-    try {
-      const stored = localStorage.getItem('colored_buildings')
-      if (stored) {
-        const geojson = JSON.parse(stored)
-        if (geojson.features && geojson.features.length > 0) {
-          setColoredBuildings(geojson.features)
-          console.log(`Loaded ${geojson.features.length} colored buildings from storage`)
-        }
-      }
-    } catch (err) {
-      console.error('Error loading colored buildings from storage:', err)
-    }
-  }
-
-  const exportColoredBuildingsToJSON = () => {
-    const geojson = {
-      type: 'FeatureCollection',
-      features: coloredBuildings,
     }
 
     const dataStr = JSON.stringify(geojson, null, 2)
@@ -454,7 +425,7 @@ export default function Map() {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
 
-    console.log('Exported buildings.json:', geojson)
+    console.log('Saved colored buildings to buildings.json')
   }
 
   const loadMainGatesGeoJSON = async () => {
@@ -501,11 +472,114 @@ export default function Map() {
           },
         })
 
+        // Add click handler for gates
+        mapRef.current.on('click', 'main-gates-circle', (e) => {
+          if (e.features.length > 0) {
+            const feature = e.features[0]
+            setSelectedBuilding(feature)
+            setBuildingInput({ name: '', color: '#ff0000' })
+            setShowBuildingModal(true)
+          }
+        })
+
+        mapRef.current.on('mouseenter', 'main-gates-circle', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+        mapRef.current.on('mouseleave', 'main-gates-circle', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
+
         console.log(`Loaded ${geojson.features.length} main gates from main_gates.json`)
       }
     } catch (err) {
       console.error('Error loading main_gates.json:', err)
     }
+  }
+
+  const handleSearchSelect = (suggestion) => {
+    if (!mapRef.current) return
+
+    const { type, coordinates } = suggestion
+
+    if (type === 'gate') {
+      // For gates, zoom to the point
+      mapRef.current.flyTo({
+        center: coordinates,
+        zoom: 16,
+        pitch: 45,
+        duration: 1000,
+      })
+
+      // Add a marker or highlight
+      if (mapRef.current.getLayer('search-marker')) {
+        mapRef.current.removeLayer('search-marker')
+        mapRef.current.removeSource('search-marker')
+      }
+
+      mapRef.current.addSource('search-marker', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: coordinates,
+          },
+        },
+      })
+
+      mapRef.current.addLayer({
+        id: 'search-marker',
+        type: 'circle',
+        source: 'search-marker',
+        paint: {
+          'circle-radius': 12,
+          'circle-color': '#FFD700',
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#FFA500',
+        },
+      })
+    } else if (type === 'campus') {
+      // For campuses, zoom to bounds
+      try {
+        const bounds = new mapboxgl.LngLatBounds()
+        
+        // coordinates is [[[lng, lat], [lng, lat], ...]] for polygons
+        if (Array.isArray(coordinates) && coordinates.length > 0) {
+          const polygon = coordinates[0] // Get the first ring of the polygon
+          
+          // Iterate through all coordinate pairs in the polygon
+          polygon.forEach((point) => {
+            if (Array.isArray(point) && point.length === 2) {
+              bounds.extend([point[0], point[1]])
+            }
+          })
+
+          // Only fit bounds if they are valid
+          if (bounds.getNorthEast() && bounds.getSouthWest()) {
+            mapRef.current.fitBounds(bounds, { 
+              padding: 50, 
+              duration: 1000,
+              maxZoom: 15
+            })
+          }
+        }
+      } catch (err) {
+        console.error('Error zooming to campus:', err)
+      }
+
+      // Highlight the campus
+      if (mapRef.current.getLayer('search-marker')) {
+        mapRef.current.removeLayer('search-marker')
+        mapRef.current.removeSource('search-marker')
+      }
+    }
+  }
+
+  const handleSearch = (query) => {
+    // Search functionality for manual search
+    const queryLower = query.toLowerCase()
+    console.log('Searching for:', query)
+    // This would be called if user manually searches using the search button
   }
 
   const loadCampusesGeoJSON = async () => {
@@ -558,6 +632,7 @@ export default function Map() {
           position: 'relative',
         }}
       />
+      <SearchBar onSearch={handleSearch} onSelect={handleSearchSelect} />
       <button
         onClick={() => setIsDrawing(!isDrawing)}
         style={{
@@ -615,26 +690,6 @@ export default function Map() {
         }}
       >
         {loading ? 'Loading...' : 'Load from OSM'}
-      </button>
-      <button
-        onClick={exportColoredBuildingsToJSON}
-        disabled={coloredBuildings.length === 0}
-        style={{
-          position: 'absolute',
-          top: '20px',
-          left: '480px',
-          padding: '10px 16px',
-          backgroundColor: coloredBuildings.length === 0 ? '#e0e0e0' : '#6f42c1',
-          color: coloredBuildings.length === 0 ? '#999' : 'white',
-          border: 'none',
-          borderRadius: '4px',
-          cursor: coloredBuildings.length === 0 ? 'not-allowed' : 'pointer',
-          fontSize: '14px',
-          fontWeight: 'bold',
-          zIndex: 10,
-        }}
-      >
-        Export Buildings
       </button>
       {error && (
         <div
