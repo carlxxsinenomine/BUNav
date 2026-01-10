@@ -238,7 +238,7 @@ export default function Map() {
           enableHighAccuracy: true,
         },
         trackUserLocation: true,
-        showAccuracyCircle: true,
+        showAccuracyCircle: false,
       })
 
       mapRef.current.addControl(geolocate, 'top-right')
