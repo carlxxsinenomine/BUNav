@@ -1,0 +1,131 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "hH050MtLuuvrj9pCc8jsN8q9D4ir8tNj",
+      "type": "Feature",
+      "properties": {
+        "label": "BU East Main Gate"
+      },
+      "geometry": {
+        "coordinates": [
+          123.73024293318213,
+          13.14635348956719
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "N7H2FqUw8MZSmqwZ8KjS9Ftmvu2hHS2H",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 1"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72589353874946,
+          13.143960166275761
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "DcNobaDurgdfKAmqb7KllN7sM4ugm8oW",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 2"
+      },
+      "geometry": {
+        "coordinates": [
+          123.7252613265523,
+          13.14447323346046
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "6CQRAiObPDwBSh3S14nBwbCf77fKQlPa",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 3"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72454455463651,
+          13.145030375443383
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "5Poukl2JEd7PWI8Tmhf0OI55aFhphvKX",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 4"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72375625399638,
+          13.145639985551028
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "oZlfeU7wymhgl19kAHCwTI9I2V5BND0R",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 5"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72304937104366,
+          13.146210275961366
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "zhWVlb0OfDOCixXKRItkxIcBReemXmn3",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Daraga Gate 6"
+      },
+      "geometry": {
+        "coordinates": [
+          123.7187151465701,
+          13.148357807948457
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "ZG9qtw1LeUfALJ0UgC2OeMAMX7K0pD89",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Daraga Gate 7"
+      },
+      "geometry": {
+        "coordinates": [
+          123.71754885390857,
+          13.148691944898317
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "QWGGtLzcCnKXDIUPGZxMe7PlE1rmxz9i",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Gate 8"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72156858679693,
+          13.142831631879446
+        ],
+        "type": "Point"
+      }
+    }
+  ]
+}
