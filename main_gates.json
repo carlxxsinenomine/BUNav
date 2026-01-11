@@ -140,6 +140,62 @@
         ],
         "type": "Point"
       }
+    },
+    {
+      "id": "R7gM0G8hDOjaSyXzwaQtSS7AK1PrmNnK",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Guinobatan Dunno Gate"
+      },
+      "geometry": {
+        "coordinates": [
+          123.59754654386143,
+          13.19138377384786
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "BhdYD1lZIp2eAlCxYWQEjH9faKqld7kz",
+      "type": "Feature",
+      "properties": {
+        "label": "BUTC Gate 2"
+      },
+      "geometry": {
+        "coordinates": [
+          123.73208925145121,
+          13.363200565855934
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "dE6OC8dIfsv7YnTYhvekJ0BPzqKnmsDM",
+      "type": "Feature",
+      "properties": {
+        "label": "BUTC Gate 1"
+      },
+      "geometry": {
+        "coordinates": [
+          123.73174067212375,
+          13.363075675546
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "bYFNVAvQ6zw2OuXQNSCtBIkRqcLRmdwy",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Gubat Entrance"
+      },
+      "geometry": {
+        "coordinates": [
+          124.12599232202723,
+          12.920061818246523
+        ],
+        "type": "Point"
+      }
     }
   ]
 }

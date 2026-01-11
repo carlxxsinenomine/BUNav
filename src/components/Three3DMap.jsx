@@ -9,10 +9,16 @@ export default function Map() {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const drawRef = useRef(null)
+  
+  // State
   const [isDrawing, setIsDrawing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [coloredBuildings, setColoredBuildings] = useState([])
+  
+  // FIX 1: Track IDs of buildings to hide (Original gray buildings)
+  const [hiddenIds, setHiddenIds] = useState([]) 
+  
   const [showBuildingModal, setShowBuildingModal] = useState(false)
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
@@ -21,7 +27,7 @@ export default function Map() {
   const [route, setRoute] = useState(null)
   const [directions, setDirections] = useState([])
   const [currentStep, setCurrentStep] = useState(0)
-  const [routingProfile, setRoutingProfile] = useState('walking') // walking, cycling, or driving
+  const [routingProfile, setRoutingProfile] = useState('walking') 
 
   const loadFromOSM = async () => {
     if (!mapRef.current || !drawRef.current) return
@@ -122,15 +128,40 @@ export default function Map() {
     console.log('Exported campuses.json:', geojson)
   }
 
+  const loadBuildingsGeoJSON = async () => {
+    try {
+      const response = await fetch('/buildings.json')
+      if (!response.ok) throw new Error('Failed to load buildings.json')
+
+      const geojson = await response.json()
+
+      if (geojson.features && geojson.features.length > 0) {
+        // Set these buildings as the initial colored buildings
+        setColoredBuildings(geojson.features)
+        
+        // Add IDs to hiddenIds to hide original gray buildings
+        const idsToHide = geojson.features
+          .map(feature => feature.properties?.original_id)
+          .filter(id => id !== undefined && id !== null)
+        
+        if (idsToHide.length > 0) {
+          setHiddenIds(idsToHide)
+        }
+
+        console.log(`Loaded ${geojson.features.length} buildings from buildings.json`)
+      }
+    } catch (err) {
+      console.error('Error loading buildings.json:', err)
+    }
+  }
+
+
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    // Use a demo token for testing - replace with your own token
     const apiKey = import.meta.env.VITE_MAPBOX_API_KEY || 'pk.eyJ1IjoiZXhhbXBsZSIsImEiOiJjbGV4YW1wbGUifQ.example'
-
     mapboxgl.accessToken = apiKey
 
-    // Initialize the map
     mapRef.current = new mapboxgl.Map({
       container: containerRef.current,
       style: 'mapbox://styles/mapbox/outdoors-v12',
@@ -140,7 +171,6 @@ export default function Map() {
       bearing: 0,
     })
 
-    // Initialize the drawing tool
     drawRef.current = new MapboxDraw({
       displayControlsDefault: false,
       controls: {
@@ -152,84 +182,97 @@ export default function Map() {
     })
 
     mapRef.current.on('load', () => {
-      // Add 3D building layer
-      mapRef.current.addLayer(
-        {
-          id: '3d-buildings',
-          source: 'composite',
-          'source-layer': 'building',
-          filter: ['==', 'extrude', 'true'],
-          type: 'fill-extrusion',
-          minzoom: 15,
-          paint: {
-            'fill-extrusion-color': '#aaa',
-            'fill-extrusion-height': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              15,
-              0,
-              15.05,
-              ['get', 'height'],
-            ],
-            'fill-extrusion-base': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              15,
-              0,
-              15.05,
-              ['get', 'min_height'],
-            ],
-            'fill-extrusion-opacity': 0.6,
-          },
-        },
-        'waterway-label'
-      )
+  // 1. Add standard 3D buildings layer (Gray)
+  mapRef.current.addLayer(
+    {
+      id: '3d-buildings',
+      source: 'composite',
+      'source-layer': 'building',
+      filter: ['==', 'extrude', 'true'],
+      type: 'fill-extrusion',
+      minzoom: 15,
+      paint: {
+        'fill-extrusion-color': '#aaa',
+        'fill-extrusion-height': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          15,
+          0,
+          15.05,
+          ['get', 'height'],
+        ],
+        'fill-extrusion-base': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          15,
+          0,
+          15.05,
+          ['get', 'min_height'],
+        ],
+        'fill-extrusion-opacity': 0.6,
+      },
+    },
+    'waterway-label'
+  )
 
-      mapRef.current.addControl(drawRef.current)
+  mapRef.current.addControl(drawRef.current)
 
-      mapRef.current.on('draw.create', handleDrawComplete)
-      mapRef.current.on('draw.update', handleDrawComplete)
+  mapRef.current.on('draw.create', handleDrawComplete)
+  mapRef.current.on('draw.update', handleDrawComplete)
 
-      mapRef.current.on('click', '3d-buildings', (e) => {
-        if (e.features.length > 0) {
-          const feature = e.features[0]
-          setSelectedBuilding(feature)
-          setBuildingInput({ name: '', color: '#ff0000' })
-          setShowBuildingModal(true)
-        }
-      })
+  // Click handler for Gray Buildings
+  mapRef.current.on('click', '3d-buildings', (e) => {
+      if (e.features.length > 0) {
+        const feature = e.features[0]
+        
+        // Debugging: Log ID to ensure we are capturing it correctly
+        console.log("Selected Feature ID:", feature.id, "Type:", typeof feature.id);
 
-      mapRef.current.on('mouseenter', '3d-buildings', () => {
-        mapRef.current.getCanvas().style.cursor = 'pointer'
-      })
-      mapRef.current.on('mouseleave', '3d-buildings', () => {
-        mapRef.current.getCanvas().style.cursor = ''
-      })
+        setSelectedBuilding(feature)
+        setBuildingInput({ name: '', color: '#ff0000' })
+        setShowBuildingModal(true)
+      }
+    })
 
-      loadCampusesGeoJSON()
-      loadMainGatesGeoJSON()
+    mapRef.current.on('mouseenter', '3d-buildings', () => {
+      mapRef.current.getCanvas().style.cursor = 'pointer'
+    })
+    mapRef.current.on('mouseleave', '3d-buildings', () => {
+      mapRef.current.getCanvas().style.cursor = ''
+    })
 
-      mapRef.current.addSource('colored-buildings', {
-        type: 'geojson',
-        data: {
-          type: 'FeatureCollection',
-          features: [],
-        },
-      })
+    loadCampusesGeoJSON()
+    loadMainGatesGeoJSON()
+    
+    // ADD THIS LINE TO LOAD BUILDINGS.JSON
+    loadBuildingsGeoJSON() // ← Add this line here
 
+    // Source for our Custom Colored Buildings
+    mapRef.current.addSource('colored-buildings', {
+      type: 'geojson',
+      data: {
+        type: 'FeatureCollection',
+        features: [],
+      },
+    })
+
+      // FIX 2: Add Height Offset to Colored Layer
+      // We add 0.1 meters to the height to physically separate it from the gray building
       mapRef.current.addLayer({
         id: 'colored-buildings-fill',
         type: 'fill-extrusion',
         source: 'colored-buildings',
         paint: {
           'fill-extrusion-color': ['get', 'color'],
-          'fill-extrusion-height': ['get', 'height'],
+          // Add 0.1m to height to prevent roof Z-fighting
+          'fill-extrusion-height': ['+', ['get', 'height'], 0.1], 
           'fill-extrusion-base': ['get', 'min_height'],
-          'fill-extrusion-opacity': 0.8,
+          'fill-extrusion-opacity': 0.9,
         },
-      }, '3d-buildings')
+      }, '3d-buildings') 
+      // Note: Placed AFTER '3d-buildings' in draw order
 
       mapRef.current.addControl(new mapboxgl.NavigationControl(), 'top-right')
 
@@ -259,7 +302,29 @@ export default function Map() {
     }
   }, [])
 
-  // Update colored buildings when state changes
+  // FIX 3: Robust Filtering Mechanism
+  // This effect updates the filter whenever we add a new colored building
+  useEffect(() => {
+    if (!mapRef.current || !mapRef.current.getLayer('3d-buildings')) return;
+
+    const baseFilter = ['==', 'extrude', 'true'];
+
+    if (hiddenIds.length > 0) {
+      // Filter: "Show extruded buildings EXCEPT those with IDs in hiddenIds list"
+      const newFilter = [
+        'all',
+        baseFilter,
+        ['!in', ['id'], ['literal', hiddenIds]]
+      ];
+      
+      console.log("Applying Filter to hide IDs:", hiddenIds);
+      mapRef.current.setFilter('3d-buildings', newFilter);
+    } else {
+      mapRef.current.setFilter('3d-buildings', baseFilter);
+    }
+  }, [hiddenIds]);
+
+  // Update colored buildings data source
   useEffect(() => {
     if (mapRef.current && mapRef.current.getSource('colored-buildings')) {
       mapRef.current.getSource('colored-buildings').setData({
@@ -290,8 +355,6 @@ export default function Map() {
 
     try {
       const apiKey = mapboxgl.accessToken
-      
-      // Use selected routing profile (walking is more accurate for campus)
       const url = `https://api.mapbox.com/directions/v5/mapbox/${routingProfile}/${currentLocation.longitude},${currentLocation.latitude};${destination[0]},${destination[1]}?steps=true&geometries=geojson&overview=full&access_token=${apiKey}`
 
       const response = await fetch(url)
@@ -380,6 +443,7 @@ export default function Map() {
     }
   }
 
+  // FIX 4: Secure ID saving
   const handleSaveBuilding = () => {
     if (!buildingInput.name.trim()) {
       alert('Please enter a building name')
@@ -388,13 +452,30 @@ export default function Map() {
 
     if (!selectedBuilding) return
 
+    // Capture ID to hide the original building
+    if (selectedBuilding.id !== undefined) {
+      // We ensure we add the ID exactly as is (preserving number/string type)
+      setHiddenIds(prev => {
+        // Prevent duplicates
+        if (!prev.includes(selectedBuilding.id)) {
+          return [...prev, selectedBuilding.id];
+        }
+        return prev;
+      });
+    } else {
+      console.warn("Selected building has no ID, Z-fighting may occur.");
+    }
+
     const newBuilding = {
       type: 'Feature',
       properties: {
         name: buildingInput.name,
         color: buildingInput.color,
-        height: selectedBuilding.properties?.height || 10,
-        min_height: selectedBuilding.properties?.min_height || 0,
+        // Ensure height is a number for the math in paint property
+        height: Number(selectedBuilding.properties?.height) || 10,
+        min_height: Number(selectedBuilding.properties?.min_height) || 0,
+        // Keep original ID reference if needed later
+        original_id: selectedBuilding.id 
       },
       geometry: selectedBuilding.geometry,
     }
@@ -472,7 +553,6 @@ export default function Map() {
           },
         })
 
-        // Add click handler for gates
         mapRef.current.on('click', 'main-gates-circle', (e) => {
           if (e.features.length > 0) {
             const feature = e.features[0]
@@ -502,7 +582,6 @@ export default function Map() {
     const { type, coordinates } = suggestion
 
     if (type === 'gate') {
-      // For gates, zoom to the point
       mapRef.current.flyTo({
         center: coordinates,
         zoom: 16,
@@ -510,7 +589,6 @@ export default function Map() {
         duration: 1000,
       })
 
-      // Add a marker or highlight
       if (mapRef.current.getLayer('search-marker')) {
         mapRef.current.removeLayer('search-marker')
         mapRef.current.removeSource('search-marker')
@@ -539,22 +617,17 @@ export default function Map() {
         },
       })
     } else if (type === 'campus') {
-      // For campuses, zoom to bounds
       try {
         const bounds = new mapboxgl.LngLatBounds()
         
-        // coordinates is [[[lng, lat], [lng, lat], ...]] for polygons
         if (Array.isArray(coordinates) && coordinates.length > 0) {
-          const polygon = coordinates[0] // Get the first ring of the polygon
-          
-          // Iterate through all coordinate pairs in the polygon
+          const polygon = coordinates[0] 
           polygon.forEach((point) => {
             if (Array.isArray(point) && point.length === 2) {
               bounds.extend([point[0], point[1]])
             }
           })
 
-          // Only fit bounds if they are valid
           if (bounds.getNorthEast() && bounds.getSouthWest()) {
             mapRef.current.fitBounds(bounds, { 
               padding: 50, 
@@ -567,7 +640,6 @@ export default function Map() {
         console.error('Error zooming to campus:', err)
       }
 
-      // Highlight the campus
       if (mapRef.current.getLayer('search-marker')) {
         mapRef.current.removeLayer('search-marker')
         mapRef.current.removeSource('search-marker')
@@ -576,10 +648,8 @@ export default function Map() {
   }
 
   const handleSearch = (query) => {
-    // Search functionality for manual search
     const queryLower = query.toLowerCase()
     console.log('Searching for:', query)
-    // This would be called if user manually searches using the search button
   }
 
   const loadCampusesGeoJSON = async () => {
@@ -832,11 +902,9 @@ export default function Map() {
               <button
                 onClick={() => {
                   if (currentLocation && selectedBuilding) {
-                    // Extract the centroid of the building polygon
                     let coords;
                     if (selectedBuilding.geometry.type === 'Polygon') {
                       const coordinates = selectedBuilding.geometry.coordinates[0]
-                      // Calculate centroid
                       const lngs = coordinates.map(c => c[0])
                       const lats = coordinates.map(c => c[1])
                       coords = [
