@@ -5,29 +5,109 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
 import SearchBar from './SearchBar'
 
+// Helper to calculate distance between two coordinates in meters
+const getDistance = (lat1, lon1, lat2, lon2) => {
+  const R = 6371e3 // Earth radius in meters
+  const φ1 = (lat1 * Math.PI) / 180
+  const φ2 = (lat2 * Math.PI) / 180
+  const Δφ = ((lat2 - lat1) * Math.PI) / 180
+  const Δλ = ((lon2 - lon1) * Math.PI) / 180
+
+  const a =
+    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+
+  return R * c
+}
+
 export default function Map() {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const drawRef = useRef(null)
-  
+  const CAMPUS_ZOOM_LEVEL = 14
+
   // State
   const [isDrawing, setIsDrawing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [coloredBuildings, setColoredBuildings] = useState([])
-  
-  // FIX 1: Track IDs of buildings to hide (Original gray buildings)
   const [hiddenIds, setHiddenIds] = useState([]) 
-  
+  const [isSavedBuilding, setIsSavedBuilding] = useState(false)
   const [showBuildingModal, setShowBuildingModal] = useState(false)
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
+  
+  // Navigation State
   const [navigationMode, setNavigationMode] = useState(false)
   const [currentLocation, setCurrentLocation] = useState(null)
+  const [userLocation, setUserLocation] = useState(null) // New state for SearchBar geofencing
   const [route, setRoute] = useState(null)
   const [directions, setDirections] = useState([])
   const [currentStep, setCurrentStep] = useState(0)
-  const [routingProfile, setRoutingProfile] = useState('walking') 
+  const [routingProfile, setRoutingProfile] = useState('walking')
+  const [totalDistance, setTotalDistance] = useState(0)
+  const [totalTime, setTotalTime] = useState(0)
+
+  // Automatic Step Updates based on Location
+  useEffect(() => {
+    if (!navigationMode || !directions.length || !currentLocation || currentStep >= directions.length) return
+
+    const targetStep = directions[currentStep]
+    // Mapbox maneuver locations are [lng, lat]
+    const targetLng = targetStep.maneuver.location[0]
+    const targetLat = targetStep.maneuver.location[1]
+
+    const distanceToNextManeuver = getDistance(
+      currentLocation.latitude,
+      currentLocation.longitude,
+      targetLat,
+      targetLng
+    )
+
+    // Threshold: If within 20 meters of the turn, advance to next step
+    if (distanceToNextManeuver < 20) {
+      const nextStep = currentStep + 1
+      if (nextStep < directions.length) {
+        setCurrentStep(nextStep)
+        
+        // Optional: Camera follows the user
+        mapRef.current.easeTo({
+          center: [currentLocation.longitude, currentLocation.latitude],
+          zoom: 18,
+          pitch: 50,
+          bearing: mapRef.current.getBearing() // Maintain bearing or update based on heading
+        })
+      } else {
+        // Arrival
+        alert("You have arrived at your destination.")
+        stopNavigation()
+      }
+    }
+  }, [currentLocation, navigationMode, directions, currentStep])
+
+  // Track User Location for Geofencing
+  // useEffect(() => {
+  //   if ('geolocation' in navigator) {
+  //     const watchId = navigator.geolocation.watchPosition(
+  //       (position) => {
+  //         // Update state with [longitude, latitude] for Turf.js and map centering
+  //         const coords = [position.coords.longitude, position.coords.latitude]
+  //         setUserLocation(coords)
+          
+  //         // Also update currentLocation object used for navigation
+  //         setCurrentLocation({
+  //           latitude: position.coords.latitude,
+  //           longitude: position.coords.longitude,
+  //         })
+  //       },
+  //       (error) => console.error('Error getting location:', error),
+  //       { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
+  //     )
+      
+  //     return () => navigator.geolocation.clearWatch(watchId)
+  //   }
+  // }, [])
 
   const loadFromOSM = async () => {
     if (!mapRef.current || !drawRef.current) return
@@ -96,7 +176,6 @@ export default function Map() {
         features: features,
       })
 
-      console.log(`Loaded ${features.length} areas from OpenStreetMap`)
       setLoading(false)
     } catch (err) {
       console.error('Error loading from OSM:', err)
@@ -124,8 +203,6 @@ export default function Map() {
     link.click()
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
-
-    console.log('Exported campuses.json:', geojson)
   }
 
   const loadBuildingsGeoJSON = async () => {
@@ -136,10 +213,8 @@ export default function Map() {
       const geojson = await response.json()
 
       if (geojson.features && geojson.features.length > 0) {
-        // Set these buildings as the initial colored buildings
         setColoredBuildings(geojson.features)
         
-        // Add IDs to hiddenIds to hide original gray buildings
         const idsToHide = geojson.features
           .map(feature => feature.properties?.original_id)
           .filter(id => id !== undefined && id !== null)
@@ -147,26 +222,23 @@ export default function Map() {
         if (idsToHide.length > 0) {
           setHiddenIds(idsToHide)
         }
-
-        console.log(`Loaded ${geojson.features.length} buildings from buildings.json`)
       }
     } catch (err) {
       console.error('Error loading buildings.json:', err)
     }
   }
 
-
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    const apiKey = import.meta.env.VITE_MAPBOX_API_KEY || 'pk.eyJ1IjoiZXhhbXBsZSIsImEiOiJjbGV4YW1wbGUifQ.example'
+    const apiKey = import.meta.env.VITE_MAPBOX_API_KEY
     mapboxgl.accessToken = apiKey
 
     mapRef.current = new mapboxgl.Map({
       container: containerRef.current,
       style: 'mapbox://styles/mapbox/outdoors-v12',
-      center: [123.75, 13.5],
-      zoom: 12,
+      center: [123.74379950, 13.13906210],
+      zoom: 9.5,
       pitch: 60,
       bearing: 0,
     })
@@ -182,97 +254,108 @@ export default function Map() {
     })
 
     mapRef.current.on('load', () => {
-  // 1. Add standard 3D buildings layer (Gray)
-  mapRef.current.addLayer(
-    {
-      id: '3d-buildings',
-      source: 'composite',
-      'source-layer': 'building',
-      filter: ['==', 'extrude', 'true'],
-      type: 'fill-extrusion',
-      minzoom: 15,
-      paint: {
-        'fill-extrusion-color': '#aaa',
-        'fill-extrusion-height': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          15,
-          0,
-          15.05,
-          ['get', 'height'],
-        ],
-        'fill-extrusion-base': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          15,
-          0,
-          15.05,
-          ['get', 'min_height'],
-        ],
-        'fill-extrusion-opacity': 0.6,
-      },
-    },
-    'waterway-label'
-  )
+      mapRef.current.addLayer(
+        {
+          id: '3d-buildings',
+          source: 'composite',
+          'source-layer': 'building',
+          filter: ['==', 'extrude', 'true'],
+          type: 'fill-extrusion',
+          minzoom: 15,
+          paint: {
+            'fill-extrusion-color': '#aaa',
+            'fill-extrusion-height': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              15,
+              0,
+              15.05,
+              ['get', 'height'],
+            ],
+            'fill-extrusion-base': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              15,
+              0,
+              15.05,
+              ['get', 'min_height'],
+            ],
+            'fill-extrusion-opacity': 0.6,
+          },
+        },
+        'waterway-label'
+      )
 
-  mapRef.current.addControl(drawRef.current)
+      mapRef.current.addControl(drawRef.current)
 
-  mapRef.current.on('draw.create', handleDrawComplete)
-  mapRef.current.on('draw.update', handleDrawComplete)
+      mapRef.current.on('draw.create', handleDrawComplete)
+      mapRef.current.on('draw.update', handleDrawComplete)
 
-  // Click handler for Gray Buildings
-  mapRef.current.on('click', '3d-buildings', (e) => {
-      if (e.features.length > 0) {
-        const feature = e.features[0]
-        
-        // Debugging: Log ID to ensure we are capturing it correctly
-        console.log("Selected Feature ID:", feature.id, "Type:", typeof feature.id);
+      // Click handler for gray buildings
+      mapRef.current.on('click', '3d-buildings', (e) => {
+        if (e.features.length > 0) {
+          const feature = e.features[0]
+          setSelectedBuilding(feature)
+          setBuildingInput({ name: '', color: '#ff0000' })
+          setIsSavedBuilding(false)
+          setShowBuildingModal(true)
+        }
+      })
 
-        setSelectedBuilding(feature)
-        setBuildingInput({ name: '', color: '#ff0000' })
-        setShowBuildingModal(true)
-      }
-    })
+      mapRef.current.on('mouseenter', '3d-buildings', () => {
+        mapRef.current.getCanvas().style.cursor = 'pointer'
+      })
+      mapRef.current.on('mouseleave', '3d-buildings', () => {
+        mapRef.current.getCanvas().style.cursor = ''
+      })
 
-    mapRef.current.on('mouseenter', '3d-buildings', () => {
-      mapRef.current.getCanvas().style.cursor = 'pointer'
-    })
-    mapRef.current.on('mouseleave', '3d-buildings', () => {
-      mapRef.current.getCanvas().style.cursor = ''
-    })
+      loadCampusesGeoJSON()
+      loadMainGatesGeoJSON()
+      loadBuildingsGeoJSON()
 
-    loadCampusesGeoJSON()
-    loadMainGatesGeoJSON()
-    
-    // ADD THIS LINE TO LOAD BUILDINGS.JSON
-    loadBuildingsGeoJSON() // ← Add this line here
+      // Source for colored buildings
+      mapRef.current.addSource('colored-buildings', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: [],
+        },
+      })
 
-    // Source for our Custom Colored Buildings
-    mapRef.current.addSource('colored-buildings', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: [],
-      },
-    })
-
-      // FIX 2: Add Height Offset to Colored Layer
-      // We add 0.1 meters to the height to physically separate it from the gray building
       mapRef.current.addLayer({
         id: 'colored-buildings-fill',
         type: 'fill-extrusion',
         source: 'colored-buildings',
         paint: {
           'fill-extrusion-color': ['get', 'color'],
-          // Add 0.1m to height to prevent roof Z-fighting
-          'fill-extrusion-height': ['+', ['get', 'height'], 0.1], 
+          'fill-extrusion-height': ['+', ['get', 'height'], 0.1],
           'fill-extrusion-base': ['get', 'min_height'],
           'fill-extrusion-opacity': 0.9,
         },
-      }, '3d-buildings') 
-      // Note: Placed AFTER '3d-buildings' in draw order
+      }, '3d-buildings')
+
+      // Click handler for colored buildings
+      mapRef.current.on('click', 'colored-buildings-fill', (e) => {
+        if (e.features.length > 0) {
+          const feature = e.features[0]
+          setSelectedBuilding(feature)
+          setBuildingInput({ 
+            name: feature.properties.name || '', 
+            color: feature.properties.color || '#ff0000'
+          })
+          setIsSavedBuilding(true)
+          setShowBuildingModal(true)
+        }
+      })
+
+      mapRef.current.on('mouseenter', 'colored-buildings-fill', () => {
+        mapRef.current.getCanvas().style.cursor = 'pointer'
+      })
+      mapRef.current.on('mouseleave', 'colored-buildings-fill', () => {
+        mapRef.current.getCanvas().style.cursor = ''
+      })
 
       mapRef.current.addControl(new mapboxgl.NavigationControl(), 'top-right')
 
@@ -281,12 +364,16 @@ export default function Map() {
           enableHighAccuracy: true,
         },
         trackUserLocation: true,
-        showAccuracyCircle: false,
+        showAccuracyCircle: true,
+        showUserHeading: true
       })
 
       mapRef.current.addControl(geolocate, 'top-right')
 
       geolocate.on('geolocate', (position) => {
+        // Also handled in the useEffect, but good for immediate feedback on button click
+        const coords = [position.coords.longitude, position.coords.latitude]
+        setUserLocation(coords)
         setCurrentLocation({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
@@ -302,29 +389,23 @@ export default function Map() {
     }
   }, [])
 
-  // FIX 3: Robust Filtering Mechanism
-  // This effect updates the filter whenever we add a new colored building
   useEffect(() => {
     if (!mapRef.current || !mapRef.current.getLayer('3d-buildings')) return;
 
     const baseFilter = ['==', 'extrude', 'true'];
 
     if (hiddenIds.length > 0) {
-      // Filter: "Show extruded buildings EXCEPT those with IDs in hiddenIds list"
       const newFilter = [
         'all',
         baseFilter,
         ['!in', ['id'], ['literal', hiddenIds]]
       ];
-      
-      console.log("Applying Filter to hide IDs:", hiddenIds);
       mapRef.current.setFilter('3d-buildings', newFilter);
     } else {
       mapRef.current.setFilter('3d-buildings', baseFilter);
     }
   }, [hiddenIds]);
 
-  // Update colored buildings data source
   useEffect(() => {
     if (mapRef.current && mapRef.current.getSource('colored-buildings')) {
       mapRef.current.getSource('colored-buildings').setData({
@@ -342,9 +423,27 @@ export default function Map() {
       const label = prompt('Enter a label/name for this location:')
       if (label) {
         drawRef.current.setFeatureProperty(lastFeature.id, 'label', label)
-        console.log(`Point labeled as: ${label}`)
       }
     }
+  }
+
+  const zoomToCampus = (feature) => {
+    if (!mapRef.current || !feature?.geometry?.coordinates) return
+
+    const currentZoom = mapRef.current.getZoom()
+
+    if (currentZoom >= CAMPUS_ZOOM_LEVEL) return
+
+    const bounds = new mapboxgl.LngLatBounds()
+    const polygon = feature.geometry.coordinates[0]
+
+    polygon.forEach(coord => bounds.extend(coord))
+
+    mapRef.current.fitBounds(bounds, {
+      padding: 80,
+      duration: 1000,
+      maxZoom: 16,
+    })
   }
 
   const startNavigation = async (destination) => {
@@ -365,6 +464,8 @@ export default function Map() {
         setRoute(route)
         setNavigationMode(true)
         setCurrentStep(0)
+        setTotalDistance(Math.round(route.distance / 1000 * 10) / 10)
+        setTotalTime(Math.round(route.duration / 60))
 
         const steps = []
         route.legs.forEach(leg => {
@@ -374,6 +475,7 @@ export default function Map() {
               distance: step.distance,
               duration: step.duration,
               name: step.name || 'Unnamed Road',
+              maneuver: step.maneuver, // Store maneuver to get coordinates
             })
           })
         })
@@ -383,8 +485,6 @@ export default function Map() {
 
         const bounds = getBoundsFromCoordinates(route.geometry.coordinates)
         mapRef.current.fitBounds(bounds, { padding: 100 })
-
-        console.log(`Navigation started: ${steps.length} steps, ${Math.round(route.distance / 1000)}km`)
       }
     } catch (err) {
       console.error('Error getting directions:', err)
@@ -443,7 +543,6 @@ export default function Map() {
     }
   }
 
-  // FIX 4: Secure ID saving
   const handleSaveBuilding = () => {
     if (!buildingInput.name.trim()) {
       alert('Please enter a building name')
@@ -452,18 +551,13 @@ export default function Map() {
 
     if (!selectedBuilding) return
 
-    // Capture ID to hide the original building
     if (selectedBuilding.id !== undefined) {
-      // We ensure we add the ID exactly as is (preserving number/string type)
       setHiddenIds(prev => {
-        // Prevent duplicates
         if (!prev.includes(selectedBuilding.id)) {
           return [...prev, selectedBuilding.id];
         }
         return prev;
       });
-    } else {
-      console.warn("Selected building has no ID, Z-fighting may occur.");
     }
 
     const newBuilding = {
@@ -471,10 +565,8 @@ export default function Map() {
       properties: {
         name: buildingInput.name,
         color: buildingInput.color,
-        // Ensure height is a number for the math in paint property
         height: Number(selectedBuilding.properties?.height) || 10,
         min_height: Number(selectedBuilding.properties?.min_height) || 0,
-        // Keep original ID reference if needed later
         original_id: selectedBuilding.id 
       },
       geometry: selectedBuilding.geometry,
@@ -483,10 +575,8 @@ export default function Map() {
     const updatedBuildings = [...coloredBuildings, newBuilding]
     setColoredBuildings(updatedBuildings)
     saveBuildingsToJSON(updatedBuildings)
-
-    console.log(`Building "${buildingInput.name}" colored as ${buildingInput.color}`)
-    setShowBuildingModal(false)
-    setBuildingInput({ name: '', color: '#ff0000' })
+    setIsSavedBuilding(true)
+    alert("Building Saved! You can now navigate to it.")
   }
 
   const saveBuildingsToJSON = (buildings) => {
@@ -505,8 +595,6 @@ export default function Map() {
     link.click()
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
-
-    console.log('Saved colored buildings to buildings.json')
   }
 
   const loadMainGatesGeoJSON = async () => {
@@ -524,6 +612,7 @@ export default function Map() {
 
         mapRef.current.addLayer({
           id: 'main-gates-circle',
+          minzoom: 14,
           type: 'circle',
           source: 'main-gates-source',
           paint: {
@@ -539,6 +628,7 @@ export default function Map() {
           id: 'main-gates-label',
           type: 'symbol',
           source: 'main-gates-source',
+          minzoom: 14,
           layout: {
             'text-field': ['get', 'label'],
             'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
@@ -558,6 +648,7 @@ export default function Map() {
             const feature = e.features[0]
             setSelectedBuilding(feature)
             setBuildingInput({ name: '', color: '#ff0000' })
+            setIsSavedBuilding(true)
             setShowBuildingModal(true)
           }
         })
@@ -568,8 +659,6 @@ export default function Map() {
         mapRef.current.on('mouseleave', 'main-gates-circle', () => {
           mapRef.current.getCanvas().style.cursor = ''
         })
-
-        console.log(`Loaded ${geojson.features.length} main gates from main_gates.json`)
       }
     } catch (err) {
       console.error('Error loading main_gates.json:', err)
@@ -579,76 +668,102 @@ export default function Map() {
   const handleSearchSelect = (suggestion) => {
     if (!mapRef.current) return
 
-    const { type, coordinates } = suggestion
+    const { type, coordinates, data } = suggestion
 
-    if (type === 'gate') {
+    // Remove existing search marker if any
+    if (mapRef.current.getLayer('search-marker')) {
+      mapRef.current.removeLayer('search-marker')
+      mapRef.current.removeSource('search-marker')
+    }
+
+    if (type === 'gate' || type === 'point') {
+      // Logic for Gates (Points)
       mapRef.current.flyTo({
         center: coordinates,
-        zoom: 16,
-        pitch: 45,
-        duration: 1000,
+        zoom: 17,
+        pitch: 50,
+        duration: 1500,
       })
-
-      if (mapRef.current.getLayer('search-marker')) {
-        mapRef.current.removeLayer('search-marker')
-        mapRef.current.removeSource('search-marker')
-      }
-
+      
+      // Add a marker dot
       mapRef.current.addSource('search-marker', {
         type: 'geojson',
         data: {
           type: 'Feature',
-          geometry: {
-            type: 'Point',
-            coordinates: coordinates,
-          },
+          geometry: { type: 'Point', coordinates: coordinates },
         },
       })
-
       mapRef.current.addLayer({
         id: 'search-marker',
         type: 'circle',
         source: 'search-marker',
         paint: {
           'circle-radius': 12,
-          'circle-color': '#FFD700',
+          'circle-color': '#EF4444',
           'circle-stroke-width': 3,
-          'circle-stroke-color': '#FFA500',
+          'circle-stroke-color': '#fff',
+          'circle-opacity': 0.8
         },
       })
-    } else if (type === 'campus') {
+
+    } else if (type === 'building') {
+      // Logic for Buildings (Polygons)
+      // We calculate the bounds of the building to zoom nicely
       try {
         const bounds = new mapboxgl.LngLatBounds()
         
+        // Handle Polygon or MultiPolygon
+        if (data.geometry.type === 'Polygon') {
+          data.geometry.coordinates[0].forEach(coord => bounds.extend(coord))
+        } else if (data.geometry.type === 'Point') {
+           bounds.extend(data.geometry.coordinates)
+        }
+
+        // Fit map to the building
+        mapRef.current.fitBounds(bounds, {
+          padding: 150, // More padding so the building isn't edge-to-edge
+          duration: 1500,
+          pitch: 55
+        })
+
+        // Highlight the selected building
+        setSelectedBuilding(data)
+        setBuildingInput({ 
+            name: data.properties.name || '', 
+            color: data.properties.color || '#ff0000'
+        })
+        setIsSavedBuilding(true)
+        setShowBuildingModal(true)
+
+      } catch (err) {
+        console.error("Error zooming to building", err)
+      }
+
+    } else if (type === 'campus') {
+      // Logic for Campuses
+      try {
+        const bounds = new mapboxgl.LngLatBounds()
         if (Array.isArray(coordinates) && coordinates.length > 0) {
-          const polygon = coordinates[0] 
+          const polygon = coordinates[0]
           polygon.forEach((point) => {
             if (Array.isArray(point) && point.length === 2) {
               bounds.extend([point[0], point[1]])
             }
           })
 
-          if (bounds.getNorthEast() && bounds.getSouthWest()) {
-            mapRef.current.fitBounds(bounds, { 
-              padding: 50, 
-              duration: 1000,
-              maxZoom: 15
-            })
-          }
+          mapRef.current.fitBounds(bounds, { 
+            padding: 50, 
+            duration: 1500,
+            maxZoom: 16
+          })
         }
       } catch (err) {
         console.error('Error zooming to campus:', err)
-      }
-
-      if (mapRef.current.getLayer('search-marker')) {
-        mapRef.current.removeLayer('search-marker')
-        mapRef.current.removeSource('search-marker')
       }
     }
   }
 
   const handleSearch = (query) => {
-    const queryLower = query.toLowerCase()
     console.log('Searching for:', query)
   }
 
@@ -685,7 +800,55 @@ export default function Map() {
           },
         })
 
-        console.log(`Loaded ${geojson.features.length} campuses from campuses.json`)
+        mapRef.current.addLayer({
+          id: 'campuses-label',
+          type: 'symbol',
+          source: 'campuses-source',
+          minzoom: 6,
+          maxzoom: 13,
+          layout: {
+            'symbol-placement': 'point',
+            'text-field': ['get', 'name'],
+            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-size': 14,
+            'text-anchor': 'center',
+            'text-allow-overlap': false,
+          },
+          paint: {
+            'text-color': '#006666',
+            'text-halo-color': '#ffffff',
+            'text-halo-width': 1.5,
+          },
+        })
+        
+        mapRef.current.on('click', 'campuses-fill', (e) => {
+          if (!e.features?.length) return
+
+          if (mapRef.current.getZoom() < CAMPUS_ZOOM_LEVEL) {
+            zoomToCampus(e.features[0])
+          }
+        })
+
+        mapRef.current.on('mouseenter', 'campuses-fill', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+
+        mapRef.current.on('mouseleave', 'campuses-fill', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
+
+        mapRef.current.on('click', 'campuses-label', (e) => {
+          if (!e.features?.length) return
+          zoomToCampus(e.features[0])
+        })
+
+        mapRef.current.on('mouseenter', 'campuses-label', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+
+        mapRef.current.on('mouseleave', 'campuses-label', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
       }
     } catch (err) {
       console.error('Error loading campuses.json:', err)
@@ -693,7 +856,7 @@ export default function Map() {
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
+    <div style={{ position: 'relative', width: '100%', height: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
       <div
         ref={containerRef}
         style={{
@@ -702,84 +865,101 @@ export default function Map() {
           position: 'relative',
         }}
       />
-      <SearchBar onSearch={handleSearch} onSelect={handleSearchSelect} />
-      <button
-        onClick={() => setIsDrawing(!isDrawing)}
-        style={{
-          position: 'absolute',
-          top: '20px',
-          left: '20px',
-          padding: '10px 16px',
-          backgroundColor: isDrawing ? '#ff6b6b' : '#007bff',
-          color: 'white',
-          border: 'none',
-          borderRadius: '4px',
-          cursor: 'pointer',
-          fontSize: '14px',
-          fontWeight: 'bold',
-          zIndex: 10,
-        }}
-      >
-        {isDrawing ? 'Drawing Enabled' : 'Enable Drawing'}
-      </button>
-      <button
-        onClick={exportToJSON}
-        style={{
-          position: 'absolute',
-          top: '20px',
-          left: '170px',
-          padding: '10px 16px',
-          backgroundColor: '#28a745',
-          color: 'white',
-          border: 'none',
-          borderRadius: '4px',
-          cursor: 'pointer',
-          fontSize: '14px',
-          fontWeight: 'bold',
-          zIndex: 10,
-        }}
-      >
-        Export to JSON
-      </button>
-      <button
-        onClick={loadFromOSM}
-        disabled={loading}
-        style={{
-          position: 'absolute',
-          top: '20px',
-          left: '330px',
-          padding: '10px 16px',
-          backgroundColor: loading ? '#6c757d' : '#17a2b8',
-          color: 'white',
-          border: 'none',
-          borderRadius: '4px',
-          cursor: loading ? 'not-allowed' : 'pointer',
-          fontSize: '14px',
-          fontWeight: 'bold',
-          zIndex: 10,
-        }}
-      >
-        {loading ? 'Loading...' : 'Load from OSM'}
-      </button>
+      <SearchBar 
+        onSearch={handleSearch} 
+        onSelect={handleSearchSelect} 
+        userLocation={userLocation} // Passed for Geofencing
+      />
+      
+      {/* Control Buttons */}
+      <div style={{
+        position: 'absolute',
+        top: '20px',
+        left: '20px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        zIndex: 10,
+      }}>
+        <button
+          onClick={() => setIsDrawing(!isDrawing)}
+          style={{
+            padding: '12px 20px',
+            backgroundColor: isDrawing ? '#ff6b6b' : '#007bff',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer',
+            fontSize: '14px',
+            fontWeight: '600',
+            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          {isDrawing ? 'Drawing Active' : 'Enable Drawing'}
+        </button>
+        
+        <button
+          onClick={exportToJSON}
+          style={{
+            padding: '12px 20px',
+            backgroundColor: '#28a745',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer',
+            fontSize: '14px',
+            fontWeight: '600',
+            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          Export to JSON
+        </button>
+        
+        <button
+          onClick={loadFromOSM}
+          disabled={loading}
+          style={{
+            padding: '12px 20px',
+            backgroundColor: loading ? '#6c757d' : '#17a2b8',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: loading ? 'not-allowed' : 'pointer',
+            fontSize: '14px',
+            fontWeight: '600',
+            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
+            transition: 'all 0.2s ease',
+            opacity: loading ? 0.7 : 1,
+          }}
+        >
+          {loading ? 'Loading Data...' : 'Load from OSM'}
+        </button>
+      </div>
+
       {error && (
         <div
           style={{
             position: 'absolute',
-            top: '70px',
+            top: '90px',
             left: '20px',
-            padding: '10px 16px',
-            backgroundColor: '#f8d7da',
-            color: '#721c24',
-            border: '1px solid #f5c6cb',
-            borderRadius: '4px',
+            right: '20px',
+            padding: '12px 16px',
+            backgroundColor: '#fee2e2',
+            color: '#991b1b',
+            border: '1px solid #fecaca',
+            borderRadius: '8px',
             fontSize: '14px',
-            maxWidth: '400px',
             zIndex: 10,
+            maxWidth: '400px',
           }}
         >
           {error}
         </div>
       )}
+
+      {/* Building Modal */}
       {showBuildingModal && (
         <div
           style={{
@@ -788,11 +968,12 @@ export default function Map() {
             left: '0',
             right: '0',
             bottom: '0',
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            backgroundColor: 'rgba(0, 0, 0, 0.4)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 1000,
+            backdropFilter: 'blur(4px)',
           }}
           onClick={() => setShowBuildingModal(false)}
         >
@@ -800,156 +981,166 @@ export default function Map() {
             style={{
               backgroundColor: 'white',
               padding: '30px',
-              borderRadius: '8px',
-              boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
-              minWidth: '400px',
+              borderRadius: '16px',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              width: '420px',
+              maxWidth: '90vw',
               zIndex: 1001,
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 style={{ marginTop: '0', marginBottom: '20px' }}>Building Options</h2>
+            <h2 style={{ 
+              marginTop: '0', 
+              marginBottom: '20px', 
+              color: '#111827',
+              fontWeight: '700',
+              fontSize: '24px',
+            }}>
+              {isSavedBuilding ? selectedBuilding?.properties?.name || 'Selected Building' : 'New Building'}
+            </h2>
             
-            <div style={{ marginBottom: '20px' }}>
-              <h3 style={{ marginTop: '0' }}>Color and Name This Building</h3>
-              <div style={{ marginBottom: '15px' }}>
-                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                  Building Name:
-                </label>
-                <input
-                  type="text"
-                  value={buildingInput.name}
-                  onChange={(e) => setBuildingInput({ ...buildingInput, name: e.target.value })}
-                  placeholder="Enter building name"
-                  style={{
-                    width: '100%',
-                    padding: '10px',
-                    border: '1px solid #ccc',
-                    borderRadius: '4px',
-                    fontSize: '14px',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                  Building Color:
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {!isSavedBuilding && (
+              <div style={{ marginBottom: '24px' }}>
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
+                    Building Name
+                  </label>
                   <input
-                    type="color"
-                    value={buildingInput.color}
-                    onChange={(e) => setBuildingInput({ ...buildingInput, color: e.target.value })}
+                    type="text"
+                    value={buildingInput.name}
+                    onChange={(e) => setBuildingInput({ ...buildingInput, name: e.target.value })}
+                    placeholder="Enter name"
                     style={{
-                      width: '60px',
-                      height: '40px',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
+                      width: '100%',
+                      padding: '12px',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '8px',
+                      fontSize: '14px',
+                      boxSizing: 'border-box',
                     }}
                   />
-                  <span style={{ fontSize: '14px', color: '#666' }}>{buildingInput.color}</span>
                 </div>
-              </div>
 
-              <div style={{ display: 'flex', gap: '10px' }}>
+                <div style={{ marginBottom: '20px' }}>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
+                    Color Code
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <input
+                      type="color"
+                      value={buildingInput.color}
+                      onChange={(e) => setBuildingInput({ ...buildingInput, color: e.target.value })}
+                      style={{
+                        width: '50px',
+                        height: '50px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        padding: '0',
+                        backgroundColor: 'transparent'
+                      }}
+                    />
+                  </div>
+                </div>
+
                 <button
                   onClick={handleSaveBuilding}
                   style={{
-                    flex: 1,
-                    padding: '10px 16px',
+                    width: '100%',
+                    padding: '14px',
                     backgroundColor: '#007bff',
                     color: 'white',
                     border: 'none',
-                    borderRadius: '4px',
+                    borderRadius: '8px',
                     cursor: 'pointer',
-                    fontSize: '14px',
-                    fontWeight: 'bold',
+                    fontSize: '15px',
+                    fontWeight: '600',
                   }}
                 >
                   Save Building
                 </button>
               </div>
-            </div>
+            )}
 
-            <hr style={{ margin: '20px 0' }} />
-
-            <div style={{ marginBottom: '20px' }}>
-              <h3 style={{ marginTop: '0' }}>Navigation</h3>
-              
-              <div style={{ marginBottom: '15px' }}>
-                <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                  Routing Mode:
-                </label>
-                <select
-                  value={routingProfile}
-                  onChange={(e) => setRoutingProfile(e.target.value)}
+            {isSavedBuilding && (
+              <div style={{ marginBottom: '24px' }}>
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
+                    Transport Mode
+                  </label>
+                  <select
+                    value={routingProfile}
+                    onChange={(e) => setRoutingProfile(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '8px',
+                      fontSize: '14px',
+                      backgroundColor: 'white',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="walking">Walking</option>
+                    <option value="cycling">Cycling</option>
+                    <option value="driving">Driving</option>
+                  </select>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '10px' }}>
+                    note: make sure location is enabled.
+                  </label>
+                </div>
+                
+                <button
+                  onClick={() => {
+                    if (currentLocation && selectedBuilding) {
+                      let coords;
+                      if (selectedBuilding.geometry.type === 'Polygon') {
+                        const coordinates = selectedBuilding.geometry.coordinates[0]
+                        const lngs = coordinates.map(c => c[0])
+                        const lats = coordinates.map(c => c[1])
+                        coords = [
+                          lngs.reduce((a, b) => a + b, 0) / lngs.length,
+                          lats.reduce((a, b) => a + b, 0) / lats.length
+                        ]
+                      } else if (selectedBuilding.geometry.type === 'Point') {
+                        coords = selectedBuilding.geometry.coordinates
+                      } else {
+                        coords = selectedBuilding.geometry.coordinates[0]
+                      }
+                      startNavigation(coords)
+                      setShowBuildingModal(false)
+                    } else {
+                      alert('Please enable location first')
+                    }
+                  }}
                   style={{
                     width: '100%',
-                    padding: '10px',
-                    border: '1px solid #ccc',
-                    borderRadius: '4px',
-                    fontSize: '14px',
-                    boxSizing: 'border-box',
+                    padding: '14px',
+                    backgroundColor: '#059669',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '15px',
+                    fontWeight: '600',
                   }}
                 >
-                  <option value="walking">🚶 Walking (Best for Campus)</option>
-                  <option value="cycling">🚴 Cycling</option>
-                  <option value="driving">🚗 Driving</option>
-                </select>
+                  Start Navigation
+                </button>
               </div>
-              
-              <button
-                onClick={() => {
-                  if (currentLocation && selectedBuilding) {
-                    let coords;
-                    if (selectedBuilding.geometry.type === 'Polygon') {
-                      const coordinates = selectedBuilding.geometry.coordinates[0]
-                      const lngs = coordinates.map(c => c[0])
-                      const lats = coordinates.map(c => c[1])
-                      coords = [
-                        lngs.reduce((a, b) => a + b, 0) / lngs.length,
-                        lats.reduce((a, b) => a + b, 0) / lats.length
-                      ]
-                    } else if (selectedBuilding.geometry.type === 'Point') {
-                      coords = selectedBuilding.geometry.coordinates
-                    } else {
-                      coords = selectedBuilding.geometry.coordinates[0]
-                    }
-                    startNavigation(coords)
-                    setShowBuildingModal(false)
-                  } else {
-                    alert('Please enable location first')
-                  }
-                }}
-                style={{
-                  width: '100%',
-                  padding: '10px 16px',
-                  backgroundColor: '#28a745',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                  fontWeight: 'bold',
-                }}
-              >
-                Navigate to This Location
-              </button>
-            </div>
+            )}
 
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 onClick={() => setShowBuildingModal(false)}
                 style={{
-                  padding: '10px 16px',
-                  backgroundColor: '#6c757d',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
+                  padding: '10px 20px',
+                  backgroundColor: 'transparent',
+                  color: '#6b7280',
+                  border: '1px solid #e5e7eb',
+                  borderRadius: '8px',
                   cursor: 'pointer',
                   fontSize: '14px',
-                  fontWeight: 'bold',
+                  fontWeight: '500',
                 }}
               >
                 Close
@@ -958,138 +1149,154 @@ export default function Map() {
           </div>
         </div>
       )}
+
+      {/* Modern Navigation Panel */}
       {navigationMode && (
         <div
           style={{
             position: 'absolute',
-            bottom: '20px',
+            bottom: '30px',
             left: '20px',
-            backgroundColor: 'white',
-            borderRadius: '8px',
-            boxShadow: '0 4px 6px rgba(0, 0, 0, 0.2)',
-            padding: '20px',
-            maxWidth: '400px',
-            maxHeight: '400px',
-            overflow: 'auto',
-            zIndex: 10,
+            right: '20px',
+            maxWidth: '380px',
+            zIndex: 20,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-            <h3 style={{ margin: '0' }}>Turn-by-Turn Directions</h3>
-            <button
-              onClick={stopNavigation}
-              style={{
-                backgroundColor: '#dc3545',
-                color: 'white',
-                border: 'none',
-                borderRadius: '4px',
-                padding: '5px 10px',
-                cursor: 'pointer',
-                fontSize: '12px',
-              }}
-            >
-              End Navigation
-            </button>
-          </div>
-
-          {route && (
-            <div style={{ marginBottom: '15px', fontSize: '14px', color: '#666' }}>
-              <p>
-                <strong>Total Distance:</strong> {Math.round(route.distance / 1000 * 10) / 10} km
-              </p>
-              <p>
-                <strong>Estimated Time:</strong> {Math.round(route.duration / 60)} minutes
-              </p>
-            </div>
-          )}
-
-          <div style={{ borderTop: '1px solid #eee', paddingTop: '10px' }}>
-            {directions.length > 0 ? (
+          <div style={{
+            backgroundColor: 'rgba(255, 255, 255, 0.95)',
+            backdropFilter: 'blur(12px)',
+            borderRadius: '16px',
+            boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.15)',
+            overflow: 'hidden',
+            border: '1px solid rgba(255,255,255,0.5)',
+          }}>
+            {/* Header */}
+            <div style={{ 
+              padding: '20px',
+              borderBottom: '1px solid #f3f4f6',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
               <div>
-                <div
-                  style={{
-                    backgroundColor: '#007bff',
-                    color: 'white',
-                    padding: '10px',
-                    borderRadius: '4px',
-                    marginBottom: '10px',
-                  }}
-                >
-                  <p style={{ margin: '0', fontWeight: 'bold', marginBottom: '5px' }}>
-                    Step {currentStep + 1} of {directions.length}
-                  </p>
-                  <p style={{ margin: '0', fontSize: '14px' }}>{directions[currentStep].instruction}</p>
-                  {directions[currentStep].name && (
-                    <p style={{ margin: '5px 0 0 0', fontSize: '12px', opacity: 0.9 }}>
-                      on {directions[currentStep].name}
-                    </p>
-                  )}
-                  <p style={{ margin: '5px 0 0 0', fontSize: '12px' }}>
-                    {Math.round(directions[currentStep].distance)} m
-                  </p>
+                <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                  REMAINING
                 </div>
-
-                <div style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
-                  <button
-                    onClick={() => setCurrentStep(Math.max(0, currentStep - 1))}
-                    disabled={currentStep === 0}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      backgroundColor: currentStep === 0 ? '#e0e0e0' : '#17a2b8',
-                      color: currentStep === 0 ? '#999' : 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: currentStep === 0 ? 'not-allowed' : 'pointer',
-                      fontSize: '12px',
-                      fontWeight: 'bold',
-                    }}
-                  >
-                    ← Previous
-                  </button>
-                  <button
-                    onClick={() => setCurrentStep(Math.min(directions.length - 1, currentStep + 1))}
-                    disabled={currentStep === directions.length - 1}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      backgroundColor: currentStep === directions.length - 1 ? '#e0e0e0' : '#17a2b8',
-                      color: currentStep === directions.length - 1 ? '#999' : 'white',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: currentStep === directions.length - 1 ? 'not-allowed' : 'pointer',
-                      fontSize: '12px',
-                      fontWeight: 'bold',
-                    }}
-                  >
-                    Next →
-                  </button>
-                </div>
-
-                <div style={{ fontSize: '12px', color: '#666', maxHeight: '150px', overflowY: 'auto' }}>
-                  <p style={{ marginTop: '0', fontWeight: 'bold', marginBottom: '8px' }}>Upcoming Steps:</p>
-                  {directions.map((step, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        padding: '8px',
-                        backgroundColor: idx === currentStep ? '#e7f3ff' : '#f9f9f9',
-                        borderLeft: idx === currentStep ? '3px solid #007bff' : '3px solid #ddd',
-                        marginBottom: '5px',
-                        borderRadius: '2px',
-                        cursor: 'pointer',
-                      }}
-                      onClick={() => setCurrentStep(idx)}
-                    >
-                      <p style={{ margin: '0', fontSize: '12px' }}>
-                        <strong>{idx + 1}.</strong> {step.instruction}
-                      </p>
-                    </div>
-                  ))}
+                <div style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>
+                  {totalTime} min <span style={{ color: '#9ca3af', fontWeight: '400' }}>•</span> {totalDistance} km
                 </div>
               </div>
-            ) : (
-              <p style={{ color: '#666', textAlign: 'center' }}>Loading directions...</p>
+              <button
+                onClick={stopNavigation}
+                style={{
+                  backgroundColor: '#fee2e2',
+                  color: '#991b1b',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  transition: 'background 0.2s'
+                }}
+              >
+                Exit
+              </button>
+            </div>
+
+            {/* Active Step */}
+            {directions.length > 0 && (
+              <div style={{ padding: '20px' }}>
+                <div style={{ marginBottom: '16px' }}>
+                  <div style={{ 
+                    fontSize: '12px', 
+                    fontWeight: '600', 
+                    color: '#2563eb', 
+                    textTransform: 'uppercase',
+                    marginBottom: '8px' 
+                  }}>
+                    Current Instruction
+                  </div>
+                  <div style={{ 
+                    fontSize: '22px', 
+                    fontWeight: '700', 
+                    color: '#1f2937', 
+                    lineHeight: '1.3' 
+                  }}>
+                    {directions[currentStep].instruction}
+                  </div>
+                  {directions[currentStep].name && (
+                     <div style={{ 
+                      fontSize: '15px', 
+                      color: '#6b7280', 
+                      marginTop: '4px',
+                      fontWeight: '500' 
+                    }}>
+                      on {directions[currentStep].name}
+                    </div>
+                  )}
+                </div>
+
+                {/* Progress Bar */}
+                <div style={{ 
+                  height: '4px', 
+                  backgroundColor: '#e5e7eb', 
+                  borderRadius: '2px', 
+                  marginBottom: '16px',
+                  overflow: 'hidden'
+                }}>
+                  <div style={{ 
+                    height: '100%', 
+                    backgroundColor: '#2563eb',
+                    width: `${((currentStep + 1) / directions.length) * 100}%`,
+                    transition: 'width 0.5s ease-out'
+                  }} />
+                </div>
+                
+                <div style={{ 
+                  display: 'flex', 
+                  justifyContent: 'space-between', 
+                  fontSize: '13px',
+                  color: '#6b7280',
+                  fontWeight: '500'
+                }}>
+                  <span>Step {currentStep + 1} of {directions.length}</span>
+                  <span>{Math.round(directions[currentStep].distance)}m to next</span>
+                </div>
+              </div>
+            )}
+            
+            {/* Next Step Preview */}
+            {directions[currentStep + 1] && (
+              <div style={{ 
+                backgroundColor: '#f9fafb', 
+                padding: '16px 20px',
+                borderTop: '1px solid #f3f4f6',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
+                <div style={{ 
+                  width: '24px', 
+                  height: '24px', 
+                  borderRadius: '50%', 
+                  backgroundColor: '#e5e7eb',
+                  color: '#6b7280',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '11px',
+                  fontWeight: '700'
+                }}>
+                  {currentStep + 2}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '11px', color: '#9ca3af', fontWeight: '600', textTransform: 'uppercase' }}>Next</div>
+                  <div style={{ fontSize: '13px', color: '#4b5563', fontWeight: '500', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {directions[currentStep + 1].instruction}
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </div>
