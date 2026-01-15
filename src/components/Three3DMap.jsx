@@ -40,7 +40,8 @@ export default function Map() {
   const [showBuildingModal, setShowBuildingModal] = useState(false)
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
-  
+  const [isLocationEnabled, setIsLocationEnabled] = useState(false);
+
   // Navigation State
   const [navigationMode, setNavigationMode] = useState(false)
   const [currentLocation, setCurrentLocation] = useState(null)
@@ -566,13 +567,46 @@ export default function Map() {
 
       mapRef.current.addControl(geolocate, 'top-right')
 
+      setTimeout(() => {
+        
+
+        if (!navigator.geolocation) {
+          console.warn('Geolocation not supported');
+          return;
+        }
+        if(geolocate.trigger()) {
+          // Check permission status (modern browsers)
+          if (navigator.permissions) {
+            navigator.permissions.query({ name: 'geolocation' }).then((result) => {
+              if (result.state === 'granted') {
+                requestUserLocation();
+              } else if (result.state === 'prompt') {
+                requestUserLocation(); // This triggers the permission popup
+              } else {
+                console.warn('Location permission denied');
+              }
+            });
+          } else {
+            // Fallback for older browsers
+            requestUserLocation();
+          }
+        }
+        
+      }, 500);
+      
       geolocate.on('geolocate', (position) => {
+                setIsLocationEnabled(true);
+
         const coords = [position.coords.longitude, position.coords.latitude]
         setUserLocation(coords)
         setCurrentLocation({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         })
+      })
+
+      geolocate.on('error', () => {
+        setIsLocationEnabled(false);
       })
     })
 
@@ -609,6 +643,35 @@ export default function Map() {
       })
     }
   }, [coloredBuildings])
+
+  const requestUserLocation = () => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+
+        setCurrentLocation({ latitude, longitude });
+        setUserLocation([longitude, latitude]);
+
+        // Smoothly move map to user
+        if (mapRef.current) {
+          mapRef.current.easeTo({
+            center: [longitude, latitude],
+            zoom: 17,
+            pitch: 50,
+            duration: 1200,
+          });
+        }
+      },
+      (error) => {
+        console.warn('Location error:', error.message);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      }
+    );
+  };
 
   const handleDrawComplete = () => {
     const data = drawRef.current.getAll()
@@ -654,7 +717,7 @@ export default function Map() {
       const response = await fetch(url)
       const data = await response.json()
 
-      if (data.routes && data.routes.length > 0) {
+      if (isLocationEnabled  && data.routes && data.routes.length > 0) {
         const route = data.routes[0]
         setRoute(route)
         setNavigationMode(true)
@@ -1068,7 +1131,7 @@ export default function Map() {
                 
                 <button
                   onClick={() => {
-                    if (currentLocation && selectedBuilding) {
+                    if (isLocationEnabled && currentLocation && selectedBuilding) {
                       let coords;
                       if (selectedBuilding.geometry.type === 'Polygon') {
                         const coordinates = selectedBuilding.geometry.coordinates[0]
