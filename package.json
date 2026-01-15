@@ -12,9 +12,13 @@
   "dependencies": {
     "@mapbox/mapbox-gl-draw": "^1.4.0",
     "@turf/turf": "^7.3.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
     "leaflet": "^1.9.4",
     "mapbox-gl": "^3.17.0",
     "maplibre-gl": "^5.15.0",
+    "mongoose": "^9.1.3",
     "osmbuildings": "^0.2.0-b",
     "react": "^19.0.0-rc.1",
     "react-dom": "^19.0.0-rc.1",

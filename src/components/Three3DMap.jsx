@@ -5,6 +5,9 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
 import SearchBar from './SearchBar'
 
+// CONFIGURATION: API URL
+const API_URL = 'http://localhost:5000/api';
+
 // Helper to calculate distance between two coordinates in meters
 const getDistance = (lat1, lon1, lat2, lon2) => {
   const R = 6371e3 // Earth radius in meters
@@ -41,7 +44,7 @@ export default function Map() {
   // Navigation State
   const [navigationMode, setNavigationMode] = useState(false)
   const [currentLocation, setCurrentLocation] = useState(null)
-  const [userLocation, setUserLocation] = useState(null) // New state for SearchBar geofencing
+  const [userLocation, setUserLocation] = useState(null)
   const [route, setRoute] = useState(null)
   const [directions, setDirections] = useState([])
   const [currentStep, setCurrentStep] = useState(0)
@@ -54,7 +57,6 @@ export default function Map() {
     if (!navigationMode || !directions.length || !currentLocation || currentStep >= directions.length) return
 
     const targetStep = directions[currentStep]
-    // Mapbox maneuver locations are [lng, lat]
     const targetLng = targetStep.maneuver.location[0]
     const targetLat = targetStep.maneuver.location[1]
 
@@ -65,49 +67,23 @@ export default function Map() {
       targetLng
     )
 
-    // Threshold: If within 20 meters of the turn, advance to next step
     if (distanceToNextManeuver < 20) {
       const nextStep = currentStep + 1
       if (nextStep < directions.length) {
         setCurrentStep(nextStep)
         
-        // Optional: Camera follows the user
         mapRef.current.easeTo({
           center: [currentLocation.longitude, currentLocation.latitude],
           zoom: 18,
           pitch: 50,
-          bearing: mapRef.current.getBearing() // Maintain bearing or update based on heading
+          bearing: mapRef.current.getBearing()
         })
       } else {
-        // Arrival
         alert("You have arrived at your destination.")
         stopNavigation()
       }
     }
   }, [currentLocation, navigationMode, directions, currentStep])
-
-  // Track User Location for Geofencing
-  // useEffect(() => {
-  //   if ('geolocation' in navigator) {
-  //     const watchId = navigator.geolocation.watchPosition(
-  //       (position) => {
-  //         // Update state with [longitude, latitude] for Turf.js and map centering
-  //         const coords = [position.coords.longitude, position.coords.latitude]
-  //         setUserLocation(coords)
-          
-  //         // Also update currentLocation object used for navigation
-  //         setCurrentLocation({
-  //           latitude: position.coords.latitude,
-  //           longitude: position.coords.longitude,
-  //         })
-  //       },
-  //       (error) => console.error('Error getting location:', error),
-  //       { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
-  //     )
-      
-  //     return () => navigator.geolocation.clearWatch(watchId)
-  //   }
-  // }, [])
 
   const loadFromOSM = async () => {
     if (!mapRef.current || !drawRef.current) return
@@ -184,6 +160,7 @@ export default function Map() {
     }
   }
 
+  // Helper: Export currently drawn items (still useful for backups)
   const exportToJSON = () => {
     if (!drawRef.current) return
 
@@ -205,28 +182,245 @@ export default function Map() {
     URL.revokeObjectURL(url)
   }
 
+  // --- API FUNCTIONS START ---
+
   const loadBuildingsGeoJSON = async () => {
-    try {
-      const response = await fetch('/buildings.json')
-      if (!response.ok) throw new Error('Failed to load buildings.json')
+  try {
+      const response = await fetch(`${API_URL}/buildings`)
+      if (!response.ok) throw new Error('Failed to load buildings from database')
 
       const geojson = await response.json()
 
-      if (geojson.features && geojson.features.length > 0) {
+      if (geojson?.type === 'FeatureCollection' && geojson.features?.length) {
         setColoredBuildings(geojson.features)
-        
+
         const idsToHide = geojson.features
-          .map(feature => feature.properties?.original_id)
+          .map(f => f.properties?.original_id)
           .filter(id => id !== undefined && id !== null)
-        
-        if (idsToHide.length > 0) {
-          setHiddenIds(idsToHide)
-        }
+
+        setHiddenIds(idsToHide)
       }
     } catch (err) {
-      console.error('Error loading buildings.json:', err)
+      console.error('Error loading buildings:', err)
+      setError('Failed to connect to database for buildings')
     }
   }
+
+
+  const loadCampusesGeoJSON = async () => {
+    try {
+      const response = await fetch(`${API_URL}/campuses`)
+      if (!response.ok) throw new Error('Failed to load campuses from database')
+
+      const geojson = await response.json()
+
+      if (!geojson || geojson.type !== 'FeatureCollection') return
+
+      mapRef.current.addSource('campuses-source', {
+        type: 'geojson',
+        data: geojson,
+      })
+
+      mapRef.current.addLayer({
+        id: 'campuses-fill',
+        type: 'fill',
+        source: 'campuses-source',
+        paint: {
+          'fill-color': '#088',
+          'fill-opacity': 0.1,
+        },
+      })
+
+      mapRef.current.addLayer({
+        id: 'campuses-outline',
+        type: 'line',
+        source: 'campuses-source',
+        paint: {
+          'line-color': '#088',
+          'line-width': 2,
+        },
+      })
+
+      mapRef.current.addLayer({
+        id: 'campuses-label',
+        type: 'symbol',
+        source: 'campuses-source',
+        minzoom: 6,
+        maxzoom: 13,
+        layout: {
+          'symbol-placement': 'point',
+          'text-field': ['get', 'name'],
+          'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+          'text-size': 14,
+        },
+        paint: {
+          'text-color': '#006666',
+          'text-halo-color': '#fff',
+          'text-halo-width': 1.5,
+        },
+      })
+
+      mapRef.current.on('click', 'campuses-fill', (e) => {
+          if (!e.features?.length) return
+
+          if (mapRef.current.getZoom() < CAMPUS_ZOOM_LEVEL) {
+            zoomToCampus(e.features[0])
+          }
+        })
+
+        mapRef.current.on('mouseenter', 'campuses-fill', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+
+        mapRef.current.on('mouseleave', 'campuses-fill', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
+
+        mapRef.current.on('click', 'campuses-label', (e) => {
+          if (!e.features?.length) return
+          zoomToCampus(e.features[0])
+        })
+
+        mapRef.current.on('mouseenter', 'campuses-label', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+
+        mapRef.current.on('mouseleave', 'campuses-label', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
+    } catch (err) {
+      console.error('Error loading campuses:', err)
+    }
+  }
+
+
+  const loadMainGatesGeoJSON = async () => {
+  try {
+    const response = await fetch(`${API_URL}/main-gates`)
+    if (!response.ok) throw new Error('Failed to load main_gates from database')
+
+    const geojson = await response.json()
+
+    if (!geojson || geojson.type !== 'FeatureCollection') return
+
+    mapRef.current.addSource('main-gates-source', {
+          type: 'geojson',
+          data: geojson,
+        })
+
+        mapRef.current.addLayer({
+          id: 'main-gates-circle',
+          minzoom: 14,
+          type: 'circle',
+          source: 'main-gates-source',
+          paint: {
+            'circle-radius': 8,
+            'circle-color': '#ff6b6b',
+            'circle-opacity': 0.8,
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#fff',
+          },
+        })
+
+        mapRef.current.addLayer({
+          id: 'main-gates-label',
+          type: 'symbol',
+          source: 'main-gates-source',
+          minzoom: 14,
+          layout: {
+            'text-field': ['get', 'label'],
+            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
+            'text-offset': [0, -1.5],
+            'text-size': 12,
+            'text-anchor': 'bottom',
+          },
+          paint: {
+            'text-color': '#ff6b6b',
+            'text-halo-color': '#fff',
+            'text-halo-width': 1,
+          },
+        })
+
+        mapRef.current.on('click', 'main-gates-circle', (e) => {
+          if (e.features.length > 0) {
+            const feature = e.features[0]
+            setSelectedBuilding(feature)
+            setBuildingInput({ name: '', color: '#ff0000' })
+            setIsSavedBuilding(true)
+            setShowBuildingModal(true)
+          }
+        })
+
+        mapRef.current.on('mouseenter', 'main-gates-circle', () => {
+          mapRef.current.getCanvas().style.cursor = 'pointer'
+        })
+        mapRef.current.on('mouseleave', 'main-gates-circle', () => {
+          mapRef.current.getCanvas().style.cursor = ''
+        })
+  } catch (err) {
+    console.error('Error loading main_gates:', err)
+  }
+}
+
+
+  // Modified Save Function to POST to Database
+  const handleSaveBuilding = async () => {
+    if (!buildingInput.name.trim()) {
+      alert('Please enter a building name')
+      return
+    }
+
+    if (!selectedBuilding) return
+
+    // 1. Prepare Data
+    const newBuilding = {
+      type: 'Feature',
+      properties: {
+        name: buildingInput.name,
+        color: buildingInput.color,
+        height: Number(selectedBuilding.properties?.height) || 10,
+        min_height: Number(selectedBuilding.properties?.min_height) || 0,
+        original_id: selectedBuilding.id 
+      },
+      geometry: selectedBuilding.geometry,
+    }
+
+    // 2. Optimistic UI Update (Update map immediately)
+    if (selectedBuilding.id !== undefined) {
+      setHiddenIds(prev => {
+        if (!prev.includes(selectedBuilding.id)) {
+          return [...prev, selectedBuilding.id];
+        }
+        return prev;
+      });
+    }
+
+    const updatedBuildings = [...coloredBuildings, newBuilding]
+    setColoredBuildings(updatedBuildings)
+    setIsSavedBuilding(true)
+    setShowBuildingModal(false)
+
+    // 3. Send to Backend
+    try {
+      const response = await fetch(`${API_URL}/buildings`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(newBuilding),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to save to database')
+      }
+      alert("Building Saved Successfully to Database!")
+    } catch (error) {
+      console.error("Save Error:", error)
+      alert("Building saved locally, but failed to save to database.")
+    }
+  }
+
+  // --- API FUNCTIONS END ---
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -287,6 +481,7 @@ export default function Map() {
         },
         'waterway-label'
       )
+      
 
       mapRef.current.addControl(drawRef.current)
 
@@ -311,6 +506,7 @@ export default function Map() {
         mapRef.current.getCanvas().style.cursor = ''
       })
 
+      // LOAD DATA FROM MONGO DB
       loadCampusesGeoJSON()
       loadMainGatesGeoJSON()
       loadBuildingsGeoJSON()
@@ -371,7 +567,6 @@ export default function Map() {
       mapRef.current.addControl(geolocate, 'top-right')
 
       geolocate.on('geolocate', (position) => {
-        // Also handled in the useEffect, but good for immediate feedback on button click
         const coords = [position.coords.longitude, position.coords.latitude]
         setUserLocation(coords)
         setCurrentLocation({
@@ -543,128 +738,6 @@ export default function Map() {
     }
   }
 
-  const handleSaveBuilding = () => {
-    if (!buildingInput.name.trim()) {
-      alert('Please enter a building name')
-      return
-    }
-
-    if (!selectedBuilding) return
-
-    if (selectedBuilding.id !== undefined) {
-      setHiddenIds(prev => {
-        if (!prev.includes(selectedBuilding.id)) {
-          return [...prev, selectedBuilding.id];
-        }
-        return prev;
-      });
-    }
-
-    const newBuilding = {
-      type: 'Feature',
-      properties: {
-        name: buildingInput.name,
-        color: buildingInput.color,
-        height: Number(selectedBuilding.properties?.height) || 10,
-        min_height: Number(selectedBuilding.properties?.min_height) || 0,
-        original_id: selectedBuilding.id 
-      },
-      geometry: selectedBuilding.geometry,
-    }
-
-    const updatedBuildings = [...coloredBuildings, newBuilding]
-    setColoredBuildings(updatedBuildings)
-    saveBuildingsToJSON(updatedBuildings)
-    setIsSavedBuilding(true)
-    alert("Building Saved! You can now navigate to it.")
-  }
-
-  const saveBuildingsToJSON = (buildings) => {
-    const geojson = {
-      type: 'FeatureCollection',
-      features: buildings,
-    }
-
-    const dataStr = JSON.stringify(geojson, null, 2)
-    const dataBlob = new Blob([dataStr], { type: 'application/json' })
-    const url = URL.createObjectURL(dataBlob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'buildings.json'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-  }
-
-  const loadMainGatesGeoJSON = async () => {
-    try {
-      const response = await fetch('/main_gates.json')
-      if (!response.ok) throw new Error('Failed to load main_gates.json')
-
-      const geojson = await response.json()
-
-      if (geojson.features && geojson.features.length > 0) {
-        mapRef.current.addSource('main-gates-source', {
-          type: 'geojson',
-          data: geojson,
-        })
-
-        mapRef.current.addLayer({
-          id: 'main-gates-circle',
-          minzoom: 14,
-          type: 'circle',
-          source: 'main-gates-source',
-          paint: {
-            'circle-radius': 8,
-            'circle-color': '#ff6b6b',
-            'circle-opacity': 0.8,
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#fff',
-          },
-        })
-
-        mapRef.current.addLayer({
-          id: 'main-gates-label',
-          type: 'symbol',
-          source: 'main-gates-source',
-          minzoom: 14,
-          layout: {
-            'text-field': ['get', 'label'],
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
-            'text-offset': [0, -1.5],
-            'text-size': 12,
-            'text-anchor': 'bottom',
-          },
-          paint: {
-            'text-color': '#ff6b6b',
-            'text-halo-color': '#fff',
-            'text-halo-width': 1,
-          },
-        })
-
-        mapRef.current.on('click', 'main-gates-circle', (e) => {
-          if (e.features.length > 0) {
-            const feature = e.features[0]
-            setSelectedBuilding(feature)
-            setBuildingInput({ name: '', color: '#ff0000' })
-            setIsSavedBuilding(true)
-            setShowBuildingModal(true)
-          }
-        })
-
-        mapRef.current.on('mouseenter', 'main-gates-circle', () => {
-          mapRef.current.getCanvas().style.cursor = 'pointer'
-        })
-        mapRef.current.on('mouseleave', 'main-gates-circle', () => {
-          mapRef.current.getCanvas().style.cursor = ''
-        })
-      }
-    } catch (err) {
-      console.error('Error loading main_gates.json:', err)
-    }
-  }
-
   const handleSearchSelect = (suggestion) => {
     if (!mapRef.current) return
 
@@ -677,7 +750,6 @@ export default function Map() {
     }
 
     if (type === 'gate' || type === 'point') {
-      // Logic for Gates (Points)
       mapRef.current.flyTo({
         center: coordinates,
         zoom: 17,
@@ -685,7 +757,6 @@ export default function Map() {
         duration: 1500,
       })
       
-      // Add a marker dot
       mapRef.current.addSource('search-marker', {
         type: 'geojson',
         data: {
@@ -707,26 +778,21 @@ export default function Map() {
       })
 
     } else if (type === 'building') {
-      // Logic for Buildings (Polygons)
-      // We calculate the bounds of the building to zoom nicely
       try {
         const bounds = new mapboxgl.LngLatBounds()
         
-        // Handle Polygon or MultiPolygon
         if (data.geometry.type === 'Polygon') {
           data.geometry.coordinates[0].forEach(coord => bounds.extend(coord))
         } else if (data.geometry.type === 'Point') {
            bounds.extend(data.geometry.coordinates)
         }
 
-        // Fit map to the building
         mapRef.current.fitBounds(bounds, {
-          padding: 150, // More padding so the building isn't edge-to-edge
+          padding: 150,
           duration: 1500,
           pitch: 55
         })
 
-        // Highlight the selected building
         setSelectedBuilding(data)
         setBuildingInput({ 
             name: data.properties.name || '', 
@@ -740,7 +806,6 @@ export default function Map() {
       }
 
     } else if (type === 'campus') {
-      // Logic for Campuses
       try {
         const bounds = new mapboxgl.LngLatBounds()
         if (Array.isArray(coordinates) && coordinates.length > 0) {
@@ -765,94 +830,6 @@ export default function Map() {
 
   const handleSearch = (query) => {
     console.log('Searching for:', query)
-  }
-
-  const loadCampusesGeoJSON = async () => {
-    try {
-      const response = await fetch('/campuses.json')
-      if (!response.ok) throw new Error('Failed to load campuses.json')
-
-      const geojson = await response.json()
-
-      if (geojson.features && geojson.features.length > 0) {
-        mapRef.current.addSource('campuses-source', {
-          type: 'geojson',
-          data: geojson,
-        })
-
-        mapRef.current.addLayer({
-          id: 'campuses-fill',
-          type: 'fill',
-          source: 'campuses-source',
-          paint: {
-            'fill-color': '#088',
-            'fill-opacity': 0.1,
-          },
-        })
-
-        mapRef.current.addLayer({
-          id: 'campuses-outline',
-          type: 'line',
-          source: 'campuses-source',
-          paint: {
-            'line-color': '#088',
-            'line-width': 2,
-          },
-        })
-
-        mapRef.current.addLayer({
-          id: 'campuses-label',
-          type: 'symbol',
-          source: 'campuses-source',
-          minzoom: 6,
-          maxzoom: 13,
-          layout: {
-            'symbol-placement': 'point',
-            'text-field': ['get', 'name'],
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
-            'text-size': 14,
-            'text-anchor': 'center',
-            'text-allow-overlap': false,
-          },
-          paint: {
-            'text-color': '#006666',
-            'text-halo-color': '#ffffff',
-            'text-halo-width': 1.5,
-          },
-        })
-        
-        mapRef.current.on('click', 'campuses-fill', (e) => {
-          if (!e.features?.length) return
-
-          if (mapRef.current.getZoom() < CAMPUS_ZOOM_LEVEL) {
-            zoomToCampus(e.features[0])
-          }
-        })
-
-        mapRef.current.on('mouseenter', 'campuses-fill', () => {
-          mapRef.current.getCanvas().style.cursor = 'pointer'
-        })
-
-        mapRef.current.on('mouseleave', 'campuses-fill', () => {
-          mapRef.current.getCanvas().style.cursor = ''
-        })
-
-        mapRef.current.on('click', 'campuses-label', (e) => {
-          if (!e.features?.length) return
-          zoomToCampus(e.features[0])
-        })
-
-        mapRef.current.on('mouseenter', 'campuses-label', () => {
-          mapRef.current.getCanvas().style.cursor = 'pointer'
-        })
-
-        mapRef.current.on('mouseleave', 'campuses-label', () => {
-          mapRef.current.getCanvas().style.cursor = ''
-        })
-      }
-    } catch (err) {
-      console.error('Error loading campuses.json:', err)
-    }
   }
 
   return (
@@ -1150,7 +1127,7 @@ export default function Map() {
         </div>
       )}
 
-      {/* Modern Navigation Panel */}
+      {/* Navigation Panel */}
       {navigationMode && (
         <div
           style={{
