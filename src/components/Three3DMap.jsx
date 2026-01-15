@@ -483,21 +483,21 @@ export default function Map() {
       )
       
 
-      mapRef.current.addControl(drawRef.current)
+      // mapRef.current.addControl(drawRef.current)
 
       mapRef.current.on('draw.create', handleDrawComplete)
       mapRef.current.on('draw.update', handleDrawComplete)
 
       // Click handler for gray buildings
-      mapRef.current.on('click', '3d-buildings', (e) => {
-        if (e.features.length > 0) {
-          const feature = e.features[0]
-          setSelectedBuilding(feature)
-          setBuildingInput({ name: '', color: '#ff0000' })
-          setIsSavedBuilding(false)
-          setShowBuildingModal(true)
-        }
-      })
+      // mapRef.current.on('click', '3d-buildings', (e) => {
+      //   if (e.features.length > 0) {
+      //     const feature = e.features[0]
+      //     setSelectedBuilding(feature)
+      //     setBuildingInput({ name: '', color: '#ff0000' })
+      //     setIsSavedBuilding(false)
+      //     setShowBuildingModal(true)
+      //   }
+      // })
 
       mapRef.current.on('mouseenter', '3d-buildings', () => {
         mapRef.current.getCanvas().style.cursor = 'pointer'
@@ -976,7 +976,7 @@ export default function Map() {
               {isSavedBuilding ? selectedBuilding?.properties?.name || 'Selected Building' : 'New Building'}
             </h2>
             
-            {!isSavedBuilding && (
+            {/* {!isSavedBuilding && (
               <div style={{ marginBottom: '24px' }}>
                 <div style={{ marginBottom: '16px' }}>
                   <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
@@ -1036,7 +1036,7 @@ export default function Map() {
                   Save Building
                 </button>
               </div>
-            )}
+            )} */}
 
             {isSavedBuilding && (
               <div style={{ marginBottom: '24px' }}>
