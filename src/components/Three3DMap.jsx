@@ -420,29 +420,6 @@ export default function Map() {
     }
   }
 
-  useEffect(() => {
-    if (!navigator.geolocation) {
-      console.warn('Geolocation not supported');
-      return;
-    }
-
-    // Check permission status (modern browsers)
-    if (navigator.permissions) {
-      navigator.permissions.query({ name: 'geolocation' }).then((result) => {
-        if (result.state === 'granted') {
-          requestUserLocation();
-        } else if (result.state === 'prompt') {
-          requestUserLocation(); // This triggers the permission popup
-        } else {
-          console.warn('Location permission denied');
-        }
-      });
-    } else {
-      // Fallback for older browsers
-      requestUserLocation();
-    }
-  }, []);
-
   // --- API FUNCTIONS END ---
 
   useEffect(() => {
@@ -589,10 +566,6 @@ export default function Map() {
 
       mapRef.current.addControl(geolocate, 'top-right')
 
-      setTimeout(() => {
-        geolocate.trigger();
-      }, 500);
-      
       geolocate.on('geolocate', (position) => {
         const coords = [position.coords.longitude, position.coords.latitude]
         setUserLocation(coords)
@@ -636,35 +609,6 @@ export default function Map() {
       })
     }
   }, [coloredBuildings])
-
-  const requestUserLocation = () => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-
-        setCurrentLocation({ latitude, longitude });
-        setUserLocation([longitude, latitude]);
-
-        // Smoothly move map to user
-        if (mapRef.current) {
-          mapRef.current.easeTo({
-            center: [longitude, latitude],
-            zoom: 17,
-            pitch: 50,
-            duration: 1200,
-          });
-        }
-      },
-      (error) => {
-        console.warn('Location error:', error.message);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      }
-    );
-  };
 
   const handleDrawComplete = () => {
     const data = drawRef.current.getAll()
