@@ -848,7 +848,7 @@ export default function Map() {
         userLocation={userLocation} // Passed for Geofencing
       />
       
-      {/* Control Buttons */}
+      {/* Control Buttons
       <div style={{
         position: 'absolute',
         top: '20px',
@@ -913,7 +913,7 @@ export default function Map() {
         >
           {loading ? 'Loading Data...' : 'Load from OSM'}
         </button>
-      </div>
+      </div> */}
 
       {error && (
         <div
