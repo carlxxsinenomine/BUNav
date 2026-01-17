@@ -56,134 +56,77 @@ export default function Map() {
   const [totalTime, setTotalTime] = useState(0)
 
   // Automatic Step Updates based on Location
+  // Automatic Updates: Instructions & Route Line
   useEffect(() => {
-    if (!navigationMode || !directions.length || !currentLocation || currentStep >= directions.length) return
+    if (!navigationMode || !currentLocation || !route || !directions.length) return
 
-    const targetStep = directions[currentStep]
-    const targetLng = targetStep.maneuver.location[0]
-    const targetLat = targetStep.maneuver.location[1]
+    // --- PART 1: VISUAL LINE UPDATE (Relative to User) ---
+    // 1. Get all original coordinates of the route
+    const allCoords = route.geometry.coordinates;
+    
+    // 2. Find which point on the line is closest to the user right now
+    const closestIndex = findClosestCoordIndex(allCoords, currentLocation.latitude, currentLocation.longitude);
+    
+    // 3. Create a new path: Start at User -> Connect to closest point -> Continue to end
+    // We slice the array to remove points the user has already passed
+    const futurePath = allCoords.slice(closestIndex);
+    const newPath = [[currentLocation.longitude, currentLocation.latitude], ...futurePath];
 
-    const distanceToNextManeuver = getDistance(
+    // 4. Update the map source instantly
+    if (mapRef.current && mapRef.current.getSource('route')) {
+      mapRef.current.getSource('route').setData({
+        type: 'Feature',
+        geometry: {
+          type: 'LineString',
+          coordinates: newPath, // This makes the line always start at the user
+        },
+      });
+    }
+
+    // --- PART 2: INSTRUCTION UPDATES ---
+    
+    // Target the NEXT step, not the current one
+    const nextStepIndex = currentStep + 1;
+
+    // A. Check if we have arrived at the very end
+    if (nextStepIndex >= directions.length) {
+       const finalStep = directions[directions.length - 1];
+       const distToEnd = getDistance(
+          currentLocation.latitude, 
+          currentLocation.longitude, 
+          finalStep.maneuver.location[1], 
+          finalStep.maneuver.location[0]
+       );
+       
+       if (distToEnd < 20) { // Arrival threshold (20 meters)
+          alert("You have arrived at your destination.")
+          stopNavigation()
+       }
+       return;
+    }
+
+    // B. Check distance to the NEXT maneuver
+    const nextStep = directions[nextStepIndex];
+    const distToNext = getDistance(
       currentLocation.latitude,
       currentLocation.longitude,
-      targetLat,
-      targetLng
-    )
+      nextStep.maneuver.location[1],
+      nextStep.maneuver.location[0]
+    );
 
-    if (distanceToNextManeuver < 20) {
-      const nextStep = currentStep + 1
-      if (nextStep < directions.length) {
-        setCurrentStep(nextStep)
-        
-        mapRef.current.easeTo({
-          center: [currentLocation.longitude, currentLocation.latitude],
-          zoom: 18,
-          pitch: 50,
-          bearing: mapRef.current.getBearing()
-        })
-      } else {
-        alert("You have arrived at your destination.")
-        stopNavigation()
-      }
-    }
-  }, [currentLocation, navigationMode, directions, currentStep])
-
-  const loadFromOSM = async () => {
-    if (!mapRef.current || !drawRef.current) return
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const bounds = mapRef.current.getBounds()
-      const bbox = `${bounds.getSouth()},${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()}`
-
-      const query = `
-        [out:json][timeout:25];
-        (
-          way["amenity"="university"](${bbox});
-          relation["amenity"="university"](${bbox});
-          way["leisure"="park"](${bbox});
-          relation["leisure"="park"](${bbox});
-        );
-        out geom;
-      `
-
-      const response = await fetch('https://overpass-api.de/api/interpreter', {
-        method: 'POST',
-        body: query,
-      })
-
-      if (!response.ok) throw new Error('Failed to fetch from OpenStreetMap')
-
-      const data = await response.json()
+    // If closer than 30 meters to the next turn, advance the instruction
+    if (distToNext < 30) {
+      setCurrentStep(nextStepIndex)
       
-      if (!data.elements || data.elements.length === 0) {
-        setError('No campus or park areas found in this area. Try zooming to a university campus.')
-        setLoading(false)
-        return
-      }
-
-      const features = data.elements.map(element => {
-        let coordinates = []
-        
-        if (element.type === 'way' && element.geometry) {
-          coordinates = [element.geometry.map(node => [node.lon, node.lat])]
-        } else if (element.type === 'relation' && element.members) {
-          const outerWays = element.members.filter(m => m.role === 'outer')
-          if (outerWays.length > 0 && outerWays[0].geometry) {
-            coordinates = [outerWays[0].geometry.map(node => [node.lon, node.lat])]
-          }
-        }
-
-        return {
-          type: 'Feature',
-          properties: {
-            name: element.tags?.name || 'Unnamed Area',
-            amenity: element.tags?.amenity,
-            leisure: element.tags?.leisure,
-          },
-          geometry: {
-            type: 'Polygon',
-            coordinates: coordinates,
-          },
-        }
-      }).filter(f => f.geometry.coordinates.length > 0)
-
-      drawRef.current.add({
-        type: 'FeatureCollection',
-        features: features,
+      // Optional: Smoothly snap camera to user on update
+      mapRef.current.easeTo({
+        center: [currentLocation.longitude, currentLocation.latitude],
+        zoom: 18,
+        pitch: 55,
+        bearing: mapRef.current.getBearing()
       })
-
-      setLoading(false)
-    } catch (err) {
-      console.error('Error loading from OSM:', err)
-      setError('Failed to load data from OpenStreetMap. Please try again.')
-      setLoading(false)
     }
-  }
-
-  // Helper: Export currently drawn items (still useful for backups)
-  const exportToJSON = () => {
-    if (!drawRef.current) return
-
-    const data = drawRef.current.getAll()
-    const geojson = {
-      type: 'FeatureCollection',
-      features: data.features,
-    }
-
-    const dataStr = JSON.stringify(geojson, null, 2)
-    const dataBlob = new Blob([dataStr], { type: 'application/json' })
-    const url = URL.createObjectURL(dataBlob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'campuses.json'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-  }
+  }, [currentLocation, navigationMode, route, directions, currentStep])
 
   // --- API FUNCTIONS START ---
 
@@ -365,63 +308,6 @@ export default function Map() {
   }
 }
 
-
-  // Modified Save Function to POST to Database
-  const handleSaveBuilding = async () => {
-    if (!buildingInput.name.trim()) {
-      alert('Please enter a building name')
-      return
-    }
-
-    if (!selectedBuilding) return
-
-    // 1. Prepare Data
-    const newBuilding = {
-      type: 'Feature',
-      properties: {
-        name: buildingInput.name,
-        color: buildingInput.color,
-        height: Number(selectedBuilding.properties?.height) || 10,
-        min_height: Number(selectedBuilding.properties?.min_height) || 0,
-        original_id: selectedBuilding.id 
-      },
-      geometry: selectedBuilding.geometry,
-    }
-
-    // 2. Optimistic UI Update (Update map immediately)
-    if (selectedBuilding.id !== undefined) {
-      setHiddenIds(prev => {
-        if (!prev.includes(selectedBuilding.id)) {
-          return [...prev, selectedBuilding.id];
-        }
-        return prev;
-      });
-    }
-
-    const updatedBuildings = [...coloredBuildings, newBuilding]
-    setColoredBuildings(updatedBuildings)
-    setIsSavedBuilding(true)
-    setShowBuildingModal(false)
-
-    // 3. Send to Backend
-    try {
-      const response = await fetch(`${API_URL}/buildings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(newBuilding),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to save to database')
-      }
-      alert("Building Saved Successfully to Database!")
-    } catch (error) {
-      console.error("Save Error:", error)
-      alert("Building saved locally, but failed to save to database.")
-    }
-  }
 
   // --- API FUNCTIONS END ---
 
@@ -898,6 +784,20 @@ export default function Map() {
   const handleSearch = (query) => {
     console.log('Searching for:', query)
   }
+
+  // Helper to find the index of the closest coordinate on the route line
+const findClosestCoordIndex = (coords, userLat, userLon) => {
+  let minDist = Infinity
+  let index = 0
+  for (let i = 0; i < coords.length; i++) {
+    const dist = getDistance(userLat, userLon, coords[i][1], coords[i][0])
+    if (dist < minDist) {
+      minDist = dist
+      index = i
+    }
+  }
+  return index
+}
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
