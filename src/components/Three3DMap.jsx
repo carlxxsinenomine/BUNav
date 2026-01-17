@@ -40,6 +40,8 @@ export default function Map() {
   const [showBuildingModal, setShowBuildingModal] = useState(false)
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
+  
+  // Location State
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
   // Navigation State
@@ -489,17 +491,6 @@ export default function Map() {
       mapRef.current.on('draw.create', handleDrawComplete)
       mapRef.current.on('draw.update', handleDrawComplete)
 
-      // Click handler for gray buildings
-      // mapRef.current.on('click', '3d-buildings', (e) => {
-      //   if (e.features.length > 0) {
-      //     const feature = e.features[0]
-      //     setSelectedBuilding(feature)
-      //     setBuildingInput({ name: '', color: '#ff0000' })
-      //     setIsSavedBuilding(false)
-      //     setShowBuildingModal(true)
-      //   }
-      // })
-
       mapRef.current.on('mouseenter', '3d-buildings', () => {
         mapRef.current.getCanvas().style.cursor = 'pointer'
       })
@@ -567,36 +558,10 @@ export default function Map() {
 
       mapRef.current.addControl(geolocate, 'top-right')
 
-      setTimeout(() => {
-        
-
-        if (!navigator.geolocation) {
-          console.warn('Geolocation not supported');
-          return;
-        }
-        if(geolocate.trigger()) {
-          // Check permission status (modern browsers)
-          if (navigator.permissions) {
-            navigator.permissions.query({ name: 'geolocation' }).then((result) => {
-              if (result.state === 'granted') {
-                requestUserLocation();
-              } else if (result.state === 'prompt') {
-                requestUserLocation(); // This triggers the permission popup
-              } else {
-                console.warn('Location permission denied');
-              }
-            });
-          } else {
-            // Fallback for older browsers
-            requestUserLocation();
-          }
-        }
-        
-      }, 500);
-      
+      // 1. EVENT: When the control successfully finds location (The Blue Dot appears)
       geolocate.on('geolocate', (position) => {
-                setIsLocationEnabled(true);
-
+        setIsLocationEnabled(true); // Explicitly enable state
+        
         const coords = [position.coords.longitude, position.coords.latitude]
         setUserLocation(coords)
         setCurrentLocation({
@@ -605,9 +570,47 @@ export default function Map() {
         })
       })
 
+      // 2. EVENT: When tracking starts (User clicks the button)
+      geolocate.on('trackuserlocationstart', () => {
+        setIsLocationEnabled(true);
+      })
+
+      // 3. EVENT: When tracking stops (User clicks button off, or error occurs)
+      // 'trackuserlocationend' is more reliable than 'stopfollowing' for UI state
+      geolocate.on('trackuserlocationend', () => {
+        // We need a tiny delay to let the button classes update
+        setTimeout(() => {
+          // Find the geolocation button inside the map container
+          const button = mapRef.current.getContainer().querySelector('.mapboxgl-ctrl-geolocate');
+          
+          // Check if it is in "Background" state (Blue dot is still there, but camera unlocked)
+          // or "Active" state (shouldn't happen on 'end', but good for safety)
+          const isStillOn = button && (
+            button.classList.contains('mapboxgl-ctrl-geolocate-active') || 
+            button.classList.contains('mapboxgl-ctrl-geolocate-background') ||
+            button.classList.contains('mapboxgl-ctrl-geolocate-waiting')
+          );
+
+          if (isStillOn) {
+            // User just panned the map; Location is still ENABLED.
+            setIsLocationEnabled(true);
+          } else {
+            // User actually clicked the button to turn it OFF.
+            setIsLocationEnabled(false);
+          }
+        }, 50); // Small 50ms delay to ensure DOM is updated
+      })
+
       geolocate.on('error', () => {
         setIsLocationEnabled(false);
+        console.warn('Geolocation failed or was denied.');
       })
+
+      // Trigger the button programmatically on load if you want auto-start,
+      // BUT rely on the events above to set the state, not manual calls.
+      setTimeout(() => {
+        geolocate.trigger(); 
+      }, 500);
     })
 
     return () => {
@@ -705,8 +708,9 @@ export default function Map() {
   }
 
   const startNavigation = async (destination) => {
-    if (!currentLocation) {
-      alert('Please enable location first to start navigation. Ung sa right side na bilog par')
+    // STRICT CHECK: Both the flag must be true AND the object must exist
+    if (!isLocationEnabled || !currentLocation) {
+      alert('Please enable location first to start navigation. Click the location button on the top right.')
       return
     }
 
@@ -911,73 +915,6 @@ export default function Map() {
         userLocation={userLocation} // Passed for Geofencing
       />
       
-      {/* Control Buttons
-      <div style={{
-        position: 'absolute',
-        top: '20px',
-        left: '20px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        zIndex: 10,
-      }}>
-        <button
-          onClick={() => setIsDrawing(!isDrawing)}
-          style={{
-            padding: '12px 20px',
-            backgroundColor: isDrawing ? '#ff6b6b' : '#007bff',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: 'pointer',
-            fontSize: '14px',
-            fontWeight: '600',
-            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
-            transition: 'all 0.2s ease',
-          }}
-        >
-          {isDrawing ? 'Drawing Active' : 'Enable Drawing'}
-        </button>
-        
-        <button
-          onClick={exportToJSON}
-          style={{
-            padding: '12px 20px',
-            backgroundColor: '#28a745',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: 'pointer',
-            fontSize: '14px',
-            fontWeight: '600',
-            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
-            transition: 'all 0.2s ease',
-          }}
-        >
-          Export to JSON
-        </button>
-        
-        <button
-          onClick={loadFromOSM}
-          disabled={loading}
-          style={{
-            padding: '12px 20px',
-            backgroundColor: loading ? '#6c757d' : '#17a2b8',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            fontSize: '14px',
-            fontWeight: '600',
-            boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
-            transition: 'all 0.2s ease',
-            opacity: loading ? 0.7 : 1,
-          }}
-        >
-          {loading ? 'Loading Data...' : 'Load from OSM'}
-        </button>
-      </div> */}
-
       {error && (
         <div
           style={{
@@ -1039,68 +976,6 @@ export default function Map() {
               {isSavedBuilding ? selectedBuilding?.properties?.name || 'Selected Building' : 'New Building'}
             </h2>
             
-            {/* {!isSavedBuilding && (
-              <div style={{ marginBottom: '24px' }}>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
-                    Building Name
-                  </label>
-                  <input
-                    type="text"
-                    value={buildingInput.name}
-                    onChange={(e) => setBuildingInput({ ...buildingInput, name: e.target.value })}
-                    placeholder="Enter name"
-                    style={{
-                      width: '100%',
-                      padding: '12px',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '14px',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                <div style={{ marginBottom: '20px' }}>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
-                    Color Code
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <input
-                      type="color"
-                      value={buildingInput.color}
-                      onChange={(e) => setBuildingInput({ ...buildingInput, color: e.target.value })}
-                      style={{
-                        width: '50px',
-                        height: '50px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        padding: '0',
-                        backgroundColor: 'transparent'
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleSaveBuilding}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    backgroundColor: '#007bff',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontSize: '15px',
-                    fontWeight: '600',
-                  }}
-                >
-                  Save Building
-                </button>
-              </div>
-            )} */}
-
             {isSavedBuilding && (
               <div style={{ marginBottom: '24px' }}>
                 <div style={{ marginBottom: '16px' }}>
@@ -1131,7 +1006,8 @@ export default function Map() {
                 
                 <button
                   onClick={() => {
-                    if (isLocationEnabled && currentLocation && selectedBuilding) {
+                    // This now checks if both the location exists AND the control is enabled
+                    if (currentLocation && isLocationEnabled) {
                       let coords;
                       if (selectedBuilding.geometry.type === 'Polygon') {
                         const coordinates = selectedBuilding.geometry.coordinates[0]
@@ -1149,7 +1025,7 @@ export default function Map() {
                       startNavigation(coords)
                       setShowBuildingModal(false)
                     } else {
-                      alert('Please enable location first')
+                      alert('Please enable location first by clicking the location button in the top right.')
                     }
                   }}
                   style={{
