@@ -31,8 +31,6 @@ export default function Map() {
   const CAMPUS_ZOOM_LEVEL = 14
 
   // State
-  const [isDrawing, setIsDrawing] = useState(false)
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [coloredBuildings, setColoredBuildings] = useState([])
   const [hiddenIds, setHiddenIds] = useState([]) 
@@ -57,38 +55,33 @@ export default function Map() {
 
   // Automatic Step Updates based on Location
   // Automatic Updates: Instructions & Route Line
+  // Automatic Step Updates based on Location
+  // Automatic Updates: Instructions & Route Line & REMAINING DATA
   useEffect(() => {
     if (!navigationMode || !currentLocation || !route || !directions.length) return
 
     // --- PART 1: VISUAL LINE UPDATE (Relative to User) ---
-    // 1. Get all original coordinates of the route
     const allCoords = route.geometry.coordinates;
-    
-    // 2. Find which point on the line is closest to the user right now
     const closestIndex = findClosestCoordIndex(allCoords, currentLocation.latitude, currentLocation.longitude);
-    
-    // 3. Create a new path: Start at User -> Connect to closest point -> Continue to end
-    // We slice the array to remove points the user has already passed
     const futurePath = allCoords.slice(closestIndex);
     const newPath = [[currentLocation.longitude, currentLocation.latitude], ...futurePath];
 
-    // 4. Update the map source instantly
     if (mapRef.current && mapRef.current.getSource('route')) {
       mapRef.current.getSource('route').setData({
         type: 'Feature',
         geometry: {
           type: 'LineString',
-          coordinates: newPath, // This makes the line always start at the user
+          coordinates: newPath,
         },
       });
     }
 
-    // --- PART 2: INSTRUCTION UPDATES ---
+    // --- PART 2: DATA & INSTRUCTION UPDATES ---
     
-    // Target the NEXT step, not the current one
+    // 1. Calculate Distance to the next maneuver point
     const nextStepIndex = currentStep + 1;
-
-    // A. Check if we have arrived at the very end
+    
+    // Check if we are at the end
     if (nextStepIndex >= directions.length) {
        const finalStep = directions[directions.length - 1];
        const distToEnd = getDistance(
@@ -98,27 +91,57 @@ export default function Map() {
           finalStep.maneuver.location[0]
        );
        
-       if (distToEnd < 20) { // Arrival threshold (20 meters)
+       // Update display for the final stretch
+       setTotalDistance((distToEnd / 1000).toFixed(1));
+       setTotalTime(Math.ceil((distToEnd / 1.4) / 60)); // Approx walking speed 1.4m/s
+
+       if (distToEnd < 20) {
           alert("You have arrived at your destination.")
           stopNavigation()
        }
        return;
     }
 
-    // B. Check distance to the NEXT maneuver
     const nextStep = directions[nextStepIndex];
-    const distToNext = getDistance(
+    const distToNextManeuver = getDistance(
       currentLocation.latitude,
       currentLocation.longitude,
       nextStep.maneuver.location[1],
       nextStep.maneuver.location[0]
     );
 
-    // If closer than 30 meters to the next turn, advance the instruction
-    if (distToNext < 30) {
+    // --- NEW CODE: Calculate Total Remaining Distance & Time ---
+    
+    // A. Sum up distance/duration of all FUTURE steps (after the upcoming turn)
+    let futureDist = 0;
+    let futureDuration = 0;
+    
+    for (let i = nextStepIndex; i < directions.length; i++) {
+        futureDist += directions[i].distance;
+        futureDuration += directions[i].duration;
+    }
+
+    // B. Calculate time for the CURRENT leg (User -> Next Turn)
+    // We use the average speed of the current step to estimate remaining time for this leg
+    const currentStepObj = directions[currentStep];
+    const currentSpeed = (currentStepObj.distance > 0 && currentStepObj.duration > 0) 
+        ? (currentStepObj.distance / currentStepObj.duration) 
+        : 1.4; // Default to ~1.4 m/s (walking) if data is missing
+        
+    const timeToNextManeuver = distToNextManeuver / currentSpeed;
+
+    // C. Update State
+    const remainingMeters = distToNextManeuver + futureDist;
+    const remainingSeconds = timeToNextManeuver + futureDuration;
+
+    setTotalDistance((remainingMeters / 1000).toFixed(1)); // Convert to km
+    setTotalTime(Math.round(remainingSeconds / 60));       // Convert to minutes
+    // -----------------------------------------------------------
+
+    // Advance to next step if close enough
+    if (distToNextManeuver < 30) {
       setCurrentStep(nextStepIndex)
       
-      // Optional: Smoothly snap camera to user on update
       mapRef.current.easeTo({
         center: [currentLocation.longitude, currentLocation.latitude],
         zoom: 18,
