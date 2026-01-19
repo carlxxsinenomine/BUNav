@@ -6,7 +6,7 @@ import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
 import SearchBar from './SearchBar'
 
 // CONFIGURATION: API URL
-const API_URL = 'https://bu-nav-server.vercel.app/api';
+const API_URL = import.meta.env.VITE_API_URL;
 
 // Helper to calculate distance between two coordinates in meters
 const getDistance = (lat1, lon1, lat2, lon2) => {
