@@ -43,7 +43,7 @@ export default function Map() {
   // Custom Toolbar State
   const [is3DMode, setIs3DMode] = useState(true)
   const [showPOI, setShowPOI] = useState(true)
-
+  const [showInfoModal, setShowInfoModal] = useState(false);
   // Location State
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
@@ -831,6 +831,19 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
         >
           POI
         </button>
+
+        {/* Information Button */}
+        <button 
+          onClick={() => setShowInfoModal(true)} 
+          style={toolButtonStyle}
+          title="Information"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </button>
       </div>
 
       {/* --- ERROR MESSAGE --- */}
@@ -851,7 +864,7 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
             display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)',
         }} onClick={() => setShowBuildingModal(false)}>
           <div style={{
-              backgroundColor: 'white', padding: '30px', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              backgroundColor: 'white', padding: '30px', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 13px 13px -5px rgba(0, 0, 0, 0.04)',
               width: '420px', maxWidth: '90vw', zIndex: 1001,
           }} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ marginTop: '0', marginBottom: '20px', color: '#111827', fontWeight: '700', fontSize: '24px' }}>
@@ -867,7 +880,7 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
                     <option value="cycling">Cycling</option>
                     <option value="driving">Driving</option>
                   </select>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '10px' }}>note: make sure location is enabled.</label>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '13px' }}>note: make sure location is enabled.</label>
                 </div>
                 <button
                   onClick={() => {
@@ -890,14 +903,14 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
                         handleLocateUser()
                     }
                   }}
-                  style={{ width: '100%', padding: '14px', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '15px', fontWeight: '600' }}
+                  style={{ width: '100%', padding: '14px', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}
                 >
                   Start Navigation
                 </button>
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowBuildingModal(false)} style={{ padding: '10px 20px', backgroundColor: 'transparent', color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' }}>Close</button>
+              <button onClick={() => setShowBuildingModal(false)} style={{ padding: '13px 20px', backgroundColor: 'transparent', color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' }}>Close</button>
             </div>
           </div>
         </div>
@@ -906,20 +919,25 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
       {/* --- NAVIGATION PANEL --- */}
       {navigationMode && (
         <div style={{ position: 'absolute', bottom: '30px', left: '20px', right: '20px', maxWidth: '380px', zIndex: 20 }}>
-          <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', backdropFilter: 'blur(12px)', borderRadius: '16px', boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.15)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.5)' }}>
+          <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', backdropFilter: 'blur(12px)', borderRadius: '16px', boxShadow: '0 13px 30px -5px rgba(0, 0, 0, 0.15)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.5)' }}>
             <div style={{ padding: '20px', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', letterSpacing: '0.05em', marginBottom: '4px' }}>REMAINING</div>
                 <div style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>{totalTime} min <span style={{ color: '#9ca3af', fontWeight: '400' }}>•</span> {totalDistance} km</div>
               </div>
-              <button onClick={stopNavigation} style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '8px', padding: '8px 16px', cursor: 'pointer', fontSize: '13px', fontWeight: '600', transition: 'background 0.2s' }}>Exit</button>
+              <button 
+              onClick={stopNavigation}
+              style={{ position: 'absolute', top: '20px', right: '20px', border: 'none', background: 'none', cursor: 'pointer', color: '#9ca3af' }}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
             </div>
             {directions.length > 0 && (
               <div style={{ padding: '20px' }}>
                 <div style={{ marginBottom: '16px' }}>
                   <div style={{ fontSize: '12px', fontWeight: '600', color: '#2563eb', textTransform: 'uppercase', marginBottom: '8px' }}>Current Instruction</div>
                   <div style={{ fontSize: '22px', fontWeight: '700', color: '#1f2937', lineHeight: '1.3' }}>{directions[currentStep].instruction}</div>
-                  {directions[currentStep].name && ( <div style={{ fontSize: '15px', color: '#6b7280', marginTop: '4px', fontWeight: '500' }}>on {directions[currentStep].name}</div> )}
+                  {directions[currentStep].name && ( <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px', fontWeight: '500' }}>on {directions[currentStep].name}</div> )}
                 </div>
                 <div style={{ height: '4px', backgroundColor: '#e5e7eb', borderRadius: '2px', marginBottom: '16px', overflow: 'hidden' }}>
                   <div style={{ height: '100%', backgroundColor: '#2563eb', width: `${((currentStep + 1) / directions.length) * 100}%`, transition: 'width 0.5s ease-out' }} />
@@ -939,6 +957,78 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* --- INFORMATION MODAL --- */}
+      {showInfoModal && (
+        <div style={{
+          position: 'fixed', top: '0', left: '0', right: '0', bottom: '0', 
+          backgroundColor: 'rgba(0, 0, 0, 0.6)', display: 'flex', alignItems: 'center', 
+          justifyContent: 'center', zIndex: 2000, backdropFilter: 'blur(8px)'
+        }} onClick={() => setShowInfoModal(false)}>
+          <div style={{
+            backgroundColor: 'white', padding: '32px', borderRadius: '20px', 
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)', width: '450px', 
+            maxWidth: '90vw', position: 'relative'
+          }} onClick={(e) => e.stopPropagation()}>
+            
+            <button 
+              onClick={() => setShowInfoModal(false)}
+              style={{ position: 'absolute', top: '20px', right: '20px', border: 'none', background: 'none', cursor: 'pointer', color: '#9ca3af' }}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+
+            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+              <div style={{ backgroundColor: '#eff6ff', width: '60px', height: '60px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+              </div>
+              <h2 style={{ margin: '0', color: '#111827', fontSize: '24px', fontWeight: '800' }}>About BU-Nav</h2>
+              <p style={{ color: '#6b7280', fontSize: '14px', marginTop: '4px' }}>Version 1.0.0</p>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <section>
+                <h3 style={{ fontSize: '12px', fontWeight: '700', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Project Information</h3>
+                <p style={{ fontSize: '13px', color: '#4b5563', lineHeight: '1.5', margin: '0' }}>
+                  BU-Nav is an interactive campus navigation system designed to help students and visitors find buildings, gates, and points of interest across the university campuses.
+                  Inspired by Kuya <a href='https://www.facebook.com/Laryll1414'>Laryll Paraiso</a>'s NEUST Navigation app.'
+                </p>
+              </section>
+              <section>
+                <h3 style={{ fontSize: '12px', fontWeight: '700', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>How to use</h3>
+                <p style={{ fontSize: '13px', color: '#4b5563', lineHeight: '1.5', margin: '0' }}>
+                  - Make sure location is enabled.
+                  <br/>
+                  - Click the Locate me button on the right and wait for the system to locate you.
+                  <br/>
+                  - Now you can use the Navigation feature of the app. Enjoy!
+                </p>
+              </section>
+              <section>
+                <h3 style={{ fontSize: '12px', fontWeight: '700', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Developer</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ width: '40px', height: '40px', backgroundColor: '#f3f4f6', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', color: '#374151' }}>CJ</div>
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: '600', color: '#111827' }}>Carl Johannes Munoz</div>
+                    <div style={{ fontSize: '13px', color: '#6b7280' }}>Developer</div>
+                  </div>
+                </div>
+              </section>
+              <section>
+                <h3 style={{ fontSize: '12px', fontWeight: '700', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Open to programming commissions</h3>
+                <p style={{ fontSize: '13px', color: '#4b5563', lineHeight: '1.5', margin: '0' }}>
+                  Message me nalang <a href="https://www.facebook.com/est.carlxx">Carl Sy Munoz</a>. Mobile, Web, and Desktop Applications. I also do 2D Game Development for Desktop.
+                </p>
+              </section>
+              <div style={{ backgroundColor: '#f9fafb', padding: '16px', borderRadius: '12px', border: '1px solid #f3f4f6' }}>
+                <p style={{ fontSize: '12px', color: '#9ca3af', margin: '0', textAlign: 'center' }}>
+                  Powered by Mapbox GL JS & BU-Nav Server API. <br/> © 2026 University Navigation Project.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       )}
