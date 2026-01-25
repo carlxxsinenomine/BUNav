@@ -471,6 +471,7 @@ export default function Map() {
 
   const handleResetBearing = () => {
     mapRef.current?.resetNorthPitch({ duration: 1500 });
+    setIs3DMode(false);
   }
 
   const handleLocateUser = () => {
