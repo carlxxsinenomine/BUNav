@@ -28,6 +28,7 @@ export default function Map() {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const drawRef = useRef(null)
+  const geolocateControlRef = useRef(null) // REF FOR CUSTOM GEOLOCATE TRIGGER
   const CAMPUS_ZOOM_LEVEL = 14
 
   // State
@@ -39,6 +40,10 @@ export default function Map() {
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
   
+  // Custom Toolbar State
+  const [is3DMode, setIs3DMode] = useState(true)
+  const [showPOI, setShowPOI] = useState(true)
+
   // Location State
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
@@ -52,7 +57,6 @@ export default function Map() {
   const [routingProfile, setRoutingProfile] = useState('walking')
   const [totalDistance, setTotalDistance] = useState(0)
   const [totalTime, setTotalTime] = useState(0)
-
   // Automatic Step Updates based on Location
   // Automatic Updates: Instructions & Route Line
   // Automatic Step Updates based on Location
@@ -278,37 +282,16 @@ export default function Map() {
         })
 
         mapRef.current.addLayer({
-          id: 'main-gates-circle',
-          minzoom: 14,
-          type: 'circle',
-          source: 'main-gates-source',
-          paint: {
-            'circle-radius': 8,
-            'circle-color': '#ff6b6b',
-            'circle-opacity': 0.8,
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#fff',
-          },
-        })
+        id: 'main-gates-circle', minzoom: 14, type: 'circle', source: 'main-gates-source',
+        layout: { visibility: 'visible' }, // Ensure visibility can be toggled
+        paint: { 'circle-radius': 8, 'circle-color': '#ff6b6b', 'circle-opacity': 0.8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' },
+      })
 
         mapRef.current.addLayer({
-          id: 'main-gates-label',
-          type: 'symbol',
-          source: 'main-gates-source',
-          minzoom: 14,
-          layout: {
-            'text-field': ['get', 'label'],
-            'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'],
-            'text-offset': [0, -1.5],
-            'text-size': 12,
-            'text-anchor': 'bottom',
-          },
-          paint: {
-            'text-color': '#ff6b6b',
-            'text-halo-color': '#fff',
-            'text-halo-width': 1,
-          },
-        })
+        id: 'main-gates-label', type: 'symbol', source: 'main-gates-source', minzoom: 14,
+        layout: { visibility: 'visible', 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold', 'Arial Unicode MS Bold'], 'text-offset': [0, -1.5], 'text-size': 12, 'text-anchor': 'bottom' },
+        paint: { 'text-color': '#ff6b6b', 'text-halo-color': '#fff', 'text-halo-width': 1 },
+      })
 
         mapRef.current.on('click', 'main-gates-circle', (e) => {
           if (e.features.length > 0) {
@@ -334,6 +317,7 @@ export default function Map() {
 
   // --- API FUNCTIONS END ---
 
+  // --- MAP INITIALIZATION ---
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
@@ -345,181 +329,100 @@ export default function Map() {
       style: 'mapbox://styles/mapbox/outdoors-v12',
       center: [123.74379950, 13.13906210],
       zoom: 9.5,
-      pitch: 60,
+      pitch: 60, // Initial 3D pitch
       bearing: 0,
+      attributionControl: false
     })
+    
+    mapRef.current.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
 
     drawRef.current = new MapboxDraw({
       displayControlsDefault: false,
-      controls: {
-        polygon: true,
-        line_string: true,
-        point: true,
-        trash: true,
-      },
+      controls: { polygon: true, line_string: true, point: true, trash: true },
     })
 
     mapRef.current.on('load', () => {
+      // 3D Buildings Layer
       mapRef.current.addLayer(
         {
-          id: '3d-buildings',
-          source: 'composite',
-          'source-layer': 'building',
-          filter: ['==', 'extrude', 'true'],
-          type: 'fill-extrusion',
-          minzoom: 15,
+          id: '3d-buildings', source: 'composite', 'source-layer': 'building',
+          filter: ['==', 'extrude', 'true'], type: 'fill-extrusion', minzoom: 15,
           paint: {
             'fill-extrusion-color': '#aaa',
-            'fill-extrusion-height': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              15,
-              0,
-              15.05,
-              ['get', 'height'],
-            ],
-            'fill-extrusion-base': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              15,
-              0,
-              15.05,
-              ['get', 'min_height'],
-            ],
+            'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.05, ['get', 'height']],
+            'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.05, ['get', 'min_height']],
             'fill-extrusion-opacity': 0.6,
           },
         },
         'waterway-label'
       )
-      
-
-      // mapRef.current.addControl(drawRef.current)
 
       mapRef.current.on('draw.create', handleDrawComplete)
       mapRef.current.on('draw.update', handleDrawComplete)
+      mapRef.current.on('mouseenter', '3d-buildings', () => mapRef.current.getCanvas().style.cursor = 'pointer')
+      mapRef.current.on('mouseleave', '3d-buildings', () => mapRef.current.getCanvas().style.cursor = '')
 
-      mapRef.current.on('mouseenter', '3d-buildings', () => {
-        mapRef.current.getCanvas().style.cursor = 'pointer'
-      })
-      mapRef.current.on('mouseleave', '3d-buildings', () => {
-        mapRef.current.getCanvas().style.cursor = ''
-      })
-
-      // LOAD DATA FROM MONGO DB
       loadCampusesGeoJSON()
       loadMainGatesGeoJSON()
       loadBuildingsGeoJSON()
 
-      // Source for colored buildings
-      mapRef.current.addSource('colored-buildings', {
-        type: 'geojson',
-        data: {
-          type: 'FeatureCollection',
-          features: [],
-        },
-      })
-
+      // Colored Buildings Logic
+      mapRef.current.addSource('colored-buildings', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       mapRef.current.addLayer({
-        id: 'colored-buildings-fill',
-        type: 'fill-extrusion',
-        source: 'colored-buildings',
-        paint: {
-          'fill-extrusion-color': ['get', 'color'],
-          'fill-extrusion-height': ['+', ['get', 'height'], 0.1],
-          'fill-extrusion-base': ['get', 'min_height'],
-          'fill-extrusion-opacity': 0.9,
-        },
+        id: 'colored-buildings-fill', type: 'fill-extrusion', source: 'colored-buildings',
+        paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['+', ['get', 'height'], 0.1], 'fill-extrusion-base': ['get', 'min_height'], 'fill-extrusion-opacity': 0.9 },
       }, '3d-buildings')
 
-      // Click handler for colored buildings
       mapRef.current.on('click', 'colored-buildings-fill', (e) => {
         if (e.features.length > 0) {
           const feature = e.features[0]
           setSelectedBuilding(feature)
-          setBuildingInput({ 
-            name: feature.properties.name || '', 
-            color: feature.properties.color || '#ff0000'
-          })
+          setBuildingInput({ name: feature.properties.name || '', color: feature.properties.color || '#ff0000' })
           setIsSavedBuilding(true)
           setShowBuildingModal(true)
         }
       })
+      mapRef.current.on('mouseenter', 'colored-buildings-fill', () => mapRef.current.getCanvas().style.cursor = 'pointer')
+      mapRef.current.on('mouseleave', 'colored-buildings-fill', () => mapRef.current.getCanvas().style.cursor = '')
 
-      mapRef.current.on('mouseenter', 'colored-buildings-fill', () => {
-        mapRef.current.getCanvas().style.cursor = 'pointer'
-      })
-      mapRef.current.on('mouseleave', 'colored-buildings-fill', () => {
-        mapRef.current.getCanvas().style.cursor = ''
-      })
-
-      mapRef.current.addControl(new mapboxgl.NavigationControl(), 'top-right')
-
+      // Initialize GeolocateControl
       const geolocate = new mapboxgl.GeolocateControl({
-        positionOptions: {
-          enableHighAccuracy: true,
-        },
+        positionOptions: { enableHighAccuracy: true },
         trackUserLocation: true,
         showAccuracyCircle: true,
         showUserHeading: true
       })
+      
+      geolocateControlRef.current = geolocate; 
+      mapRef.current.addControl(geolocate, 'top-right') 
 
-      mapRef.current.addControl(geolocate, 'top-right')
-
-      // 1. EVENT: When the control successfully finds location (The Blue Dot appears)
+      // --- FIX: Update 3D state when location is found ---
       geolocate.on('geolocate', (position) => {
-        setIsLocationEnabled(true); // Explicitly enable state
-        
+        setIsLocationEnabled(true);
         const coords = [position.coords.longitude, position.coords.latitude]
         setUserLocation(coords)
-        setCurrentLocation({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        })
+        setCurrentLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude })
+        
+        // 1. Update the state to reflect 2D mode
+        setIs3DMode(false) 
+        
+        // 2. (Optional) Force the map visually to 0 pitch to ensure sync
+        mapRef.current.easeTo({ pitch: 0 }) 
       })
 
-      // 2. EVENT: When tracking starts (User clicks the button)
-      geolocate.on('trackuserlocationstart', () => {
-        setIsLocationEnabled(true);
-      })
-
-      // 3. EVENT: When tracking stops (User clicks button off, or error occurs)
-      // 'trackuserlocationend' is more reliable than 'stopfollowing' for UI state
+      geolocate.on('trackuserlocationstart', () => setIsLocationEnabled(true))
       geolocate.on('trackuserlocationend', () => {
-        // We need a tiny delay to let the button classes update
         setTimeout(() => {
-          // Find the geolocation button inside the map container
           const button = mapRef.current.getContainer().querySelector('.mapboxgl-ctrl-geolocate');
-          
-          // Check if it is in "Background" state (Blue dot is still there, but camera unlocked)
-          // or "Active" state (shouldn't happen on 'end', but good for safety)
-          const isStillOn = button && (
-            button.classList.contains('mapboxgl-ctrl-geolocate-active') || 
-            button.classList.contains('mapboxgl-ctrl-geolocate-background') ||
-            button.classList.contains('mapboxgl-ctrl-geolocate-waiting')
-          );
-
-          if (isStillOn) {
-            // User just panned the map; Location is still ENABLED.
-            setIsLocationEnabled(true);
-          } else {
-            // User actually clicked the button to turn it OFF.
-            setIsLocationEnabled(false);
-          }
-        }, 50); // Small 50ms delay to ensure DOM is updated
+          const isStillOn = button && (button.classList.contains('mapboxgl-ctrl-geolocate-active') || button.classList.contains('mapboxgl-ctrl-geolocate-background') || button.classList.contains('mapboxgl-ctrl-geolocate-waiting'));
+          if (isStillOn) setIsLocationEnabled(true);
+          else setIsLocationEnabled(false);
+        }, 50);
       })
-
       geolocate.on('error', () => {
         setIsLocationEnabled(false);
         console.warn('Geolocation failed or was denied.');
       })
-
-      // Trigger the button programmatically on load if you want auto-start,
-      // BUT rely on the events above to set the state, not manual calls.
-      setTimeout(() => {
-        geolocate.trigger(); 
-      }, 500);
     })
 
     return () => {
@@ -556,34 +459,52 @@ export default function Map() {
     }
   }, [coloredBuildings])
 
-  const requestUserLocation = () => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
+  // --- CUSTOM TOOLBAR HANDLERS ---
+  
+  const handleZoomIn = () => {
+    mapRef.current?.zoomIn();
+  }
 
-        setCurrentLocation({ latitude, longitude });
-        setUserLocation([longitude, latitude]);
+  const handleZoomOut = () => {
+    mapRef.current?.zoomOut();
+  }
 
-        // Smoothly move map to user
-        if (mapRef.current) {
-          mapRef.current.easeTo({
-            center: [longitude, latitude],
-            zoom: 17,
-            pitch: 50,
-            duration: 1200,
-          });
-        }
-      },
-      (error) => {
-        console.warn('Location error:', error.message);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0,
-      }
-    );
-  };
+  const handleResetBearing = () => {
+    mapRef.current?.resetNorthPitch({ duration: 1500 });
+  }
+
+  const handleLocateUser = () => {
+    // Programmatically trigger the hidden GeolocateControl
+    if (geolocateControlRef.current) {
+      geolocateControlRef.current.trigger();
+    }
+  }
+
+  const handleToggle3D = () => {
+    if (!mapRef.current) return;
+    const nextState = !is3DMode;
+    setIs3DMode(nextState);
+    
+    mapRef.current.easeTo({
+      pitch: nextState ? 60 : 0,
+      duration: 1000
+    });
+  }
+
+  const handleTogglePOI = () => {
+    if (!mapRef.current) return;
+    const nextState = !showPOI;
+    setShowPOI(nextState);
+
+    const visibility = nextState ? 'visible' : 'none';
+    
+    if (mapRef.current.getLayer('main-gates-circle')) {
+      mapRef.current.setLayoutProperty('main-gates-circle', 'visibility', visibility);
+    }
+    if (mapRef.current.getLayer('main-gates-label')) {
+      mapRef.current.setLayoutProperty('main-gates-label', 'visibility', visibility);
+    }
+  }
 
   const handleDrawComplete = () => {
     const data = drawRef.current.getAll()
@@ -821,125 +742,140 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
   }
   return index
 }
+  // --- BUTTON STYLE ---
+  const toolButtonStyle = {
+    width: '45px',
+    height: '45px',
+    backgroundColor: 'white',
+    borderRadius: '12px',
+    border: 'none',
+    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#374151',
+    fontWeight: '600',
+    fontSize: '18px',
+    transition: 'background-color 0.2s, transform 0.1s',
+  };
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
-      <div
-        ref={containerRef}
-        style={{
-          width: '100%',
-          height: '100vh',
-          position: 'relative',
-        }}
-      />
-      <SearchBar 
-        onSearch={handleSearch} 
-        onSelect={handleSearchSelect} 
-        userLocation={userLocation} // Passed for Geofencing
-      />
       
-      {error && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '90px',
-            left: '20px',
-            right: '20px',
-            padding: '12px 16px',
-            backgroundColor: '#fee2e2',
-            color: '#991b1b',
-            border: '1px solid #fecaca',
-            borderRadius: '8px',
-            fontSize: '14px',
-            zIndex: 10,
-            maxWidth: '400px',
-          }}
+      {/* Hide standard Mapbox controls top-right to avoid duplication */}
+      <style>{`.mapboxgl-ctrl-top-right { display: none !important; }`}</style>
+      
+      <div ref={containerRef} style={{ width: '100%', height: '100vh', position: 'relative' }} />
+      
+      <SearchBar onSearch={handleSearch} onSelect={handleSearchSelect} userLocation={userLocation} />
+
+      {/* --- CUSTOM VERTICAL TOOLBAR --- */}
+      <div style={{
+        position: 'absolute',
+        right: '20px',
+        top: '50%',
+        transform: 'translateY(-50%)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        zIndex: 10
+      }}>
+        {/* Zoom In */}
+        <button onClick={handleZoomIn} style={toolButtonStyle} title="Zoom In">
+           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+
+        {/* Zoom Out */}
+        <button onClick={handleZoomOut} style={toolButtonStyle} title="Zoom Out">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        </button>
+
+        {/* Reset Bearing */}
+        <button onClick={handleResetBearing} style={toolButtonStyle} title="Reset North">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        </button>
+
+        {/* Locate User */}
+        <button 
+          onClick={handleLocateUser} 
+          style={{ ...toolButtonStyle, color: isLocationEnabled ? '#2563eb' : '#374151' }} 
+          title="Locate Me"
         >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="22" y1="12" x2="18" y2="12"></line><line x1="6" y1="12" x2="2" y2="12"></line><line x1="12" y1="6" x2="12" y2="2"></line><line x1="12" y1="22" x2="12" y2="18"></line></svg>
+        </button>
+
+        {/* 3D Toggle */}
+        <button 
+          onClick={handleToggle3D} 
+          style={{ 
+            ...toolButtonStyle, 
+            color: is3DMode ? '#10b981' : '#6b7280',
+            fontSize: '14px' 
+          }}
+          title="Toggle 3D"
+        >
+          3D
+        </button>
+
+        {/* POI Toggle */}
+        <button 
+          onClick={handleTogglePOI} 
+          style={{ 
+            ...toolButtonStyle, 
+            color: showPOI ? '#10b981' : '#6b7280',
+            fontSize: '14px'
+          }}
+          title="Toggle POIs"
+        >
+          POI
+        </button>
+      </div>
+
+      {/* --- ERROR MESSAGE --- */}
+      {error && (
+        <div style={{
+            position: 'absolute', top: '90px', left: '20px', right: '20px', padding: '12px 16px',
+            backgroundColor: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: '8px',
+            fontSize: '14px', zIndex: 10, maxWidth: '400px',
+        }}>
           {error}
         </div>
       )}
 
-      {/* Building Modal */}
+      {/* --- BUILDING MODAL --- */}
       {showBuildingModal && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '0',
-            left: '0',
-            right: '0',
-            bottom: '0',
-            backgroundColor: 'rgba(0, 0, 0, 0.4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            backdropFilter: 'blur(4px)',
-          }}
-          onClick={() => setShowBuildingModal(false)}
-        >
-          <div
-            style={{
-              backgroundColor: 'white',
-              padding: '30px',
-              borderRadius: '16px',
-              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-              width: '420px',
-              maxWidth: '90vw',
-              zIndex: 1001,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 style={{ 
-              marginTop: '0', 
-              marginBottom: '20px', 
-              color: '#111827',
-              fontWeight: '700',
-              fontSize: '24px',
-            }}>
+        <div style={{
+            position: 'fixed', top: '0', left: '0', right: '0', bottom: '0', backgroundColor: 'rgba(0, 0, 0, 0.4)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)',
+        }} onClick={() => setShowBuildingModal(false)}>
+          <div style={{
+              backgroundColor: 'white', padding: '30px', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              width: '420px', maxWidth: '90vw', zIndex: 1001,
+          }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: '0', marginBottom: '20px', color: '#111827', fontWeight: '700', fontSize: '24px' }}>
               {isSavedBuilding ? selectedBuilding?.properties?.name || 'Selected Building' : 'New Building'}
             </h2>
             
             {isSavedBuilding && (
               <div style={{ marginBottom: '24px' }}>
                 <div style={{ marginBottom: '16px' }}>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>
-                    Transport Mode
-                  </label>
-                  <select
-                    value={routingProfile}
-                    onChange={(e) => setRoutingProfile(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '12px',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '8px',
-                      fontSize: '14px',
-                      backgroundColor: 'white',
-                      cursor: 'pointer',
-                    }}
-                  >
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>Transport Mode</label>
+                  <select value={routingProfile} onChange={(e) => setRoutingProfile(e.target.value)} style={{ width: '100%', padding: '12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', backgroundColor: 'white', cursor: 'pointer' }}>
                     <option value="walking">Walking</option>
                     <option value="cycling">Cycling</option>
                     <option value="driving">Driving</option>
                   </select>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '10px' }}>
-                    note: make sure location is enabled.
-                  </label>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '10px' }}>note: make sure location is enabled.</label>
                 </div>
-                
                 <button
                   onClick={() => {
-                    // This now checks if both the location exists AND the control is enabled
                     if (currentLocation && isLocationEnabled) {
                       let coords;
                       if (selectedBuilding.geometry.type === 'Polygon') {
                         const coordinates = selectedBuilding.geometry.coordinates[0]
-                        const lngs = coordinates.map(c => c[0])
-                        const lats = coordinates.map(c => c[1])
-                        coords = [
-                          lngs.reduce((a, b) => a + b, 0) / lngs.length,
-                          lats.reduce((a, b) => a + b, 0) / lats.length
-                        ]
+                        const lngs = coordinates.map(c => c[0]); const lats = coordinates.map(c => c[1]);
+                        coords = [lngs.reduce((a, b) => a + b, 0) / lngs.length, lats.reduce((a, b) => a + b, 0) / lats.length]
                       } else if (selectedBuilding.geometry.type === 'Point') {
                         coords = selectedBuilding.geometry.coordinates
                       } else {
@@ -948,192 +884,57 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
                       startNavigation(coords)
                       setShowBuildingModal(false)
                     } else {
-                      alert('Please enable location first by clicking the location button in the top right.')
+                        // TRY TO ENABLE LOCATION AUTOMATICALLY
+                        alert('Please enable location first. We will try to locate you now... Click OK and wait for the location to be enabled automatically.')
+                        handleLocateUser()
                     }
                   }}
-                  style={{
-                    width: '100%',
-                    padding: '14px',
-                    backgroundColor: '#059669',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontSize: '15px',
-                    fontWeight: '600',
-                  }}
+                  style={{ width: '100%', padding: '14px', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '15px', fontWeight: '600' }}
                 >
                   Start Navigation
                 </button>
               </div>
             )}
-
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                onClick={() => setShowBuildingModal(false)}
-                style={{
-                  padding: '10px 20px',
-                  backgroundColor: 'transparent',
-                  color: '#6b7280',
-                  border: '1px solid #e5e7eb',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                  fontWeight: '500',
-                }}
-              >
-                Close
-              </button>
+              <button onClick={() => setShowBuildingModal(false)} style={{ padding: '10px 20px', backgroundColor: 'transparent', color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' }}>Close</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Navigation Panel */}
+      {/* --- NAVIGATION PANEL --- */}
       {navigationMode && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '30px',
-            left: '20px',
-            right: '20px',
-            maxWidth: '380px',
-            zIndex: 20,
-          }}
-        >
-          <div style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(12px)',
-            borderRadius: '16px',
-            boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.15)',
-            overflow: 'hidden',
-            border: '1px solid rgba(255,255,255,0.5)',
-          }}>
-            {/* Header */}
-            <div style={{ 
-              padding: '20px',
-              borderBottom: '1px solid #f3f4f6',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
+        <div style={{ position: 'absolute', bottom: '30px', left: '20px', right: '20px', maxWidth: '380px', zIndex: 20 }}>
+          <div style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)', backdropFilter: 'blur(12px)', borderRadius: '16px', boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.15)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.5)' }}>
+            <div style={{ padding: '20px', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                  REMAINING
-                </div>
-                <div style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>
-                  {totalTime} min <span style={{ color: '#9ca3af', fontWeight: '400' }}>•</span> {totalDistance} km
-                </div>
+                <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '600', letterSpacing: '0.05em', marginBottom: '4px' }}>REMAINING</div>
+                <div style={{ fontSize: '18px', fontWeight: '700', color: '#111827' }}>{totalTime} min <span style={{ color: '#9ca3af', fontWeight: '400' }}>•</span> {totalDistance} km</div>
               </div>
-              <button
-                onClick={stopNavigation}
-                style={{
-                  backgroundColor: '#fee2e2',
-                  color: '#991b1b',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '8px 16px',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: '600',
-                  transition: 'background 0.2s'
-                }}
-              >
-                Exit
-              </button>
+              <button onClick={stopNavigation} style={{ backgroundColor: '#fee2e2', color: '#991b1b', border: 'none', borderRadius: '8px', padding: '8px 16px', cursor: 'pointer', fontSize: '13px', fontWeight: '600', transition: 'background 0.2s' }}>Exit</button>
             </div>
-
-            {/* Active Step */}
             {directions.length > 0 && (
               <div style={{ padding: '20px' }}>
                 <div style={{ marginBottom: '16px' }}>
-                  <div style={{ 
-                    fontSize: '12px', 
-                    fontWeight: '600', 
-                    color: '#2563eb', 
-                    textTransform: 'uppercase',
-                    marginBottom: '8px' 
-                  }}>
-                    Current Instruction
-                  </div>
-                  <div style={{ 
-                    fontSize: '22px', 
-                    fontWeight: '700', 
-                    color: '#1f2937', 
-                    lineHeight: '1.3' 
-                  }}>
-                    {directions[currentStep].instruction}
-                  </div>
-                  {directions[currentStep].name && (
-                     <div style={{ 
-                      fontSize: '15px', 
-                      color: '#6b7280', 
-                      marginTop: '4px',
-                      fontWeight: '500' 
-                    }}>
-                      on {directions[currentStep].name}
-                    </div>
-                  )}
+                  <div style={{ fontSize: '12px', fontWeight: '600', color: '#2563eb', textTransform: 'uppercase', marginBottom: '8px' }}>Current Instruction</div>
+                  <div style={{ fontSize: '22px', fontWeight: '700', color: '#1f2937', lineHeight: '1.3' }}>{directions[currentStep].instruction}</div>
+                  {directions[currentStep].name && ( <div style={{ fontSize: '15px', color: '#6b7280', marginTop: '4px', fontWeight: '500' }}>on {directions[currentStep].name}</div> )}
                 </div>
-
-                {/* Progress Bar */}
-                <div style={{ 
-                  height: '4px', 
-                  backgroundColor: '#e5e7eb', 
-                  borderRadius: '2px', 
-                  marginBottom: '16px',
-                  overflow: 'hidden'
-                }}>
-                  <div style={{ 
-                    height: '100%', 
-                    backgroundColor: '#2563eb',
-                    width: `${((currentStep + 1) / directions.length) * 100}%`,
-                    transition: 'width 0.5s ease-out'
-                  }} />
+                <div style={{ height: '4px', backgroundColor: '#e5e7eb', borderRadius: '2px', marginBottom: '16px', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', backgroundColor: '#2563eb', width: `${((currentStep + 1) / directions.length) * 100}%`, transition: 'width 0.5s ease-out' }} />
                 </div>
-                
-                <div style={{ 
-                  display: 'flex', 
-                  justifyContent: 'space-between', 
-                  fontSize: '13px',
-                  color: '#6b7280',
-                  fontWeight: '500'
-                }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                   <span>Step {currentStep + 1} of {directions.length}</span>
                   <span>{Math.round(directions[currentStep].distance)}m to next</span>
                 </div>
               </div>
             )}
-            
-            {/* Next Step Preview */}
             {directions[currentStep + 1] && (
-              <div style={{ 
-                backgroundColor: '#f9fafb', 
-                padding: '16px 20px',
-                borderTop: '1px solid #f3f4f6',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px'
-              }}>
-                <div style={{ 
-                  width: '24px', 
-                  height: '24px', 
-                  borderRadius: '50%', 
-                  backgroundColor: '#e5e7eb',
-                  color: '#6b7280',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '11px',
-                  fontWeight: '700'
-                }}>
-                  {currentStep + 2}
-                </div>
+              <div style={{ backgroundColor: '#f9fafb', padding: '16px 20px', borderTop: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: '#e5e7eb', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '700' }}>{currentStep + 2}</div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: '11px', color: '#9ca3af', fontWeight: '600', textTransform: 'uppercase' }}>Next</div>
-                  <div style={{ fontSize: '13px', color: '#4b5563', fontWeight: '500', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {directions[currentStep + 1].instruction}
-                  </div>
+                  <div style={{ fontSize: '13px', color: '#4b5563', fontWeight: '500', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{directions[currentStep + 1].instruction}</div>
                 </div>
               </div>
             )}
