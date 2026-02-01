@@ -4,6 +4,7 @@ import MapboxDraw from '@mapbox/mapbox-gl-draw'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
 import SearchBar from './SearchBar'
+import Snackbar from './Snackbar'
 import { Analytics } from "@vercel/analytics/react"
 import { track } from '@vercel/analytics/react'
 
@@ -41,6 +42,7 @@ export default function Map() {
   const [showBuildingModal, setShowBuildingModal] = useState(false)
   const [buildingInput, setBuildingInput] = useState({ name: '', color: '#ff0000' })
   const [selectedBuilding, setSelectedBuilding] = useState(null)
+  const [popupPos, setPopupPos] = useState(null)
   
   // Custom Toolbar State
   const [is3DMode, setIs3DMode] = useState(true)
@@ -48,6 +50,11 @@ export default function Map() {
   const [showInfoModal, setShowInfoModal] = useState(false);
   // Location State
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
+
+  // Snackbar State
+  const [snackbarOpen, setSnackbarOpen] = useState(false)
+  const [snackbarMessage, setSnackbarMessage] = useState('')
+  const [snackbarVariant, setSnackbarVariant] = useState('info')
 
   // Navigation State
   const [navigationMode, setNavigationMode] = useState(false)
@@ -103,10 +110,10 @@ export default function Map() {
        setTotalTime(Math.ceil((distToEnd / 1.4) / 60)); // Approx walking speed 1.4m/s
 
        if (distToEnd < 20) {
-          alert("You have arrived at your destination.")
+          showSnackbar("You have arrived at your destination.", "success")
           stopNavigation()
        }
-       return;
+       return; 
     }
 
     const nextStep = directions[nextStepIndex];
@@ -544,7 +551,7 @@ export default function Map() {
   const startNavigation = async (destination) => {
     // STRICT CHECK: Both the flag must be true AND the object must exist
     if (!isLocationEnabled || !currentLocation) {
-      alert('Please enable location first to start navigation. Click the location button on the top right.')
+      showSnackbar('Please enable location first to start navigation. Click the location button on the top right.', 'error')
       return
     }
 
@@ -638,6 +645,22 @@ export default function Map() {
       mapRef.current.removeLayer('route-line')
       mapRef.current.removeSource('route')
     }
+  }
+
+  // Snackbar helper
+  const showSnackbar = (message, variant = 'info', duration = 4000) => {
+    setSnackbarMessage(message)
+    setSnackbarVariant(variant)
+    setSnackbarOpen(true)
+    if (duration > 0) {
+      try { window.clearTimeout(window.__snackTimer) } catch (e) {}
+      window.__snackTimer = window.setTimeout(() => setSnackbarOpen(false), duration)
+    }
+  }
+
+  const handleSnackbarClose = () => {
+    setSnackbarOpen(false)
+    try { window.clearTimeout(window.__snackTimer) } catch (e) {}
   }
 
   const handleSearchSelect = (suggestion) => {
@@ -747,6 +770,49 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
   }
   return index
 }
+  // Building popup helpers: compute center and track position
+  const getBuildingCenterCoordinates = (building) => {
+    if (!building || !building.geometry) return null
+    if (building.geometry.type === 'Polygon') {
+      const coordinates = building.geometry.coordinates[0]
+      const lngs = coordinates.map(c => c[0]); const lats = coordinates.map(c => c[1])
+      return [lngs.reduce((a, b) => a + b, 0) / lngs.length, lats.reduce((a, b) => a + b, 0) / lats.length]
+    } else if (building.geometry.type === 'Point') {
+      return building.geometry.coordinates
+    } else if (Array.isArray(building.geometry.coordinates[0])) {
+      return building.geometry.coordinates[0]
+    }
+    return null
+  }
+
+  useEffect(() => {
+    if (!showBuildingModal || !selectedBuilding || !mapRef.current) {
+      setPopupPos(null)
+      return
+    }
+
+    const updatePos = () => {
+      const center = getBuildingCenterCoordinates(selectedBuilding)
+      if (!center) return setPopupPos(null)
+      const point = mapRef.current.project([center[0], center[1]])
+      setPopupPos({ x: point.x, y: point.y, lng: center[0], lat: center[1] })
+    }
+
+    updatePos()
+    const onMove = () => updatePos()
+    mapRef.current.on('move', onMove)
+    mapRef.current.on('zoom', onMove)
+    mapRef.current.on('resize', onMove)
+
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.off('move', onMove)
+        mapRef.current.off('zoom', onMove)
+        mapRef.current.off('resize', onMove)
+      }
+    }
+  }, [showBuildingModal, selectedBuilding, mapRef.current])
+
   // --- BUTTON STYLE ---
   const toolButtonStyle = {
     width: '45px',
@@ -861,64 +927,80 @@ const findClosestCoordIndex = (coords, userLat, userLon) => {
         </div>
       )}
 
-      {/* --- BUILDING MODAL --- */}
-      {showBuildingModal && (
-        <div style={{
-            position: 'fixed', top: '0', left: '0', right: '0', bottom: '0', backgroundColor: 'rgba(0, 0, 0, 0.4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)',
-        }} onClick={() => setShowBuildingModal(false)}>
-          <div style={{
-              backgroundColor: 'white', padding: '30px', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 13px 13px -5px rgba(0, 0, 0, 0.04)',
-              width: '420px', maxWidth: '90vw', zIndex: 1001,
-          }} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ marginTop: '0', marginBottom: '20px', color: '#111827', fontWeight: '700', fontSize: '24px' }}>
-              {isSavedBuilding ? selectedBuilding?.properties?.name || 'Selected Building' : 'New Building'}
-            </h2>
-            
-            {isSavedBuilding && (
-              <div style={{ marginBottom: '24px' }}>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#374151', fontSize: '14px' }}>Transport Mode</label>
-                  <select value={routingProfile} onChange={(e) => setRoutingProfile(e.target.value)} style={{ width: '100%', padding: '12px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '14px', backgroundColor: 'white', cursor: 'pointer' }}>
+      {/* --- BUILDING POPUP --- */}
+      {showBuildingModal && selectedBuilding && popupPos && (
+        (() => {
+          const cardWidth = 260
+          const cardHeight = 170
+          const container = containerRef.current
+          const cw = container ? container.clientWidth : window.innerWidth
+          const ch = container ? container.clientHeight : window.innerHeight
+          let left = popupPos.x - cardWidth / 2
+          let top = popupPos.y - cardHeight - 12
+          left = Math.max(8, Math.min(left, cw - cardWidth - 8))
+          top = Math.max(8, Math.min(top, ch - cardHeight - 8))
+
+          return (
+            <div style={{ position: 'absolute', left: `${left}px`, top: `${top}px`, zIndex: 1001, width: `${cardWidth}px` }}>
+              <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 10px 30px rgba(0,0,0,0.12)', padding: '12px', border: '1px solid rgba(0,0,0,0.06)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline' }}>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a' }}>{selectedBuilding.properties?.name || 'Selected Building'}</div>
+                      {selectedBuilding.properties?.type && <div style={{ color: '#1d4ed8', fontWeight: 700, fontSize: '13px' }}>{selectedBuilding.properties.type}</div>}
+                    </div>
+                    {selectedBuilding.properties?.description && <div style={{ fontSize: '13px', color: '#4b5563', marginTop: '6px' }}>{selectedBuilding.properties.description}</div>}
+                  </div>
+                  <button aria-label='Close' onClick={() => setShowBuildingModal(false)} style={{ marginLeft: '8px', background: 'transparent', border: 'none', fontSize: '18px', color: '#374151', cursor: 'pointer' }}>×</button>
+                </div>
+                {/* Transport Mode Selector */}
+                <div style={{ marginTop: '10px' }}>
+                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600', color: '#374151', fontSize: '13px' }}>Transport Mode</label>
+                  <select value={routingProfile} onChange={(e) => setRoutingProfile(e.target.value)} style={{ width: '100%', padding: '8px 10px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '13px', backgroundColor: 'white', cursor: 'pointer' }}>
                     <option value="walking">Walking</option>
                     <option value="cycling">Cycling</option>
                     <option value="driving">Driving</option>
                   </select>
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#b93b0d', fontSize: '13px' }}>note: make sure location is enabled.</label>
                 </div>
-                <button
-                  onClick={() => {
-                    if (currentLocation && isLocationEnabled) {
-                      let coords;
-                      if (selectedBuilding.geometry.type === 'Polygon') {
-                        const coordinates = selectedBuilding.geometry.coordinates[0]
-                        const lngs = coordinates.map(c => c[0]); const lats = coordinates.map(c => c[1]);
-                        coords = [lngs.reduce((a, b) => a + b, 0) / lngs.length, lats.reduce((a, b) => a + b, 0) / lats.length]
-                      } else if (selectedBuilding.geometry.type === 'Point') {
-                        coords = selectedBuilding.geometry.coordinates
-                      } else {
-                        coords = selectedBuilding.geometry.coordinates[0]
-                      }
+
+                <div style={{ marginTop: '12px' }}>
+                  <button onClick={() => {
+                    const coords = getBuildingCenterCoordinates(selectedBuilding)
+                    if (coords && currentLocation && isLocationEnabled) {
                       startNavigation(coords)
                       setShowBuildingModal(false)
                     } else {
-                        // TRY TO ENABLE LOCATION AUTOMATICALLY
-                        alert('Please enable location first. We will try to locate you now... Click OK and wait for the location to be enabled automatically.')
-                        handleLocateUser()
+                      showSnackbar('Please enable location first. We will try to locate you now... Please wait for the location to be enabled automatically.', 'warning')
+                      handleLocateUser()
                     }
-                  }}
-                  style={{ width: '100%', padding: '14px', backgroundColor: '#059669', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}
-                >
-                  Start Navigation
-                </button>
+                  }} style={{ width: '100%', padding: '10px', borderRadius: '12px', border: '2px solid #3b82f6', background: 'white', color: '#0f172a', fontWeight: 800, cursor: 'pointer', fontSize: '14px' }}>
+                    Navigate Here
+                  </button>
+                </div>
               </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowBuildingModal(false)} style={{ padding: '13px 20px', backgroundColor: 'transparent', color: '#6b7280', border: '1px solid #e5e7eb', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' }}>Close</button>
+              {/* arrow caret - position it so the tip points to the building center */}
+              {
+                (() => {
+                  const arrowWidth = 20
+                  const arrowHalf = arrowWidth / 2
+                  // Compute the arrow left relative to the card. Keep some padding from edges.
+                  let arrowLeft = popupPos.x - left - arrowHalf
+                  const minLeft = 12
+                  const maxLeft = cardWidth - 12 - arrowWidth
+                  arrowLeft = Math.max(minLeft, Math.min(arrowLeft, maxLeft))
+
+                  return (
+                    <div style={{ position: 'absolute', left: `${arrowLeft}px`, top: `${cardHeight - 2}px`, width: 0, height: 0, borderLeft: '10px solid transparent', borderRight: '10px solid transparent', borderTop: '10px solid white' }} />
+                  )
+                })()
+              }
             </div>
-          </div>
-        </div>
+          )
+        })()
       )}
+
+      {/* --- SNACKBAR --- */}
+      <Snackbar open={snackbarOpen} message={snackbarMessage} variant={snackbarVariant} onClose={handleSnackbarClose} />
 
       {/* --- NAVIGATION PANEL --- */}
       {/* --- NAVIGATION PANEL --- */}
