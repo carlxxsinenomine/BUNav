@@ -26,7 +26,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
     const loadData = async () => {
       try {
         const [gatesRes, campusesRes, buildingsRes] = await Promise.all([
-          fetch(`${API_URL}/main-gates`),
+          fetch(`${API_URL}/college-poi`),
           fetch(`${API_URL}/campuses`),
           fetch(`${API_URL}/buildings`)
         ])
@@ -170,7 +170,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
         addResult({
           type: 'gate',
           label: gate.properties.label,
-          subLabel: 'Entrance / Exit',
+          subLabel: (gate.category === 'Main Gates' || gate.properties?.category === 'Main Gates') ? 'Entrance / Exit' : 'Point of Interest',
           coordinates: gate.geometry.coordinates,
           data: gate
         })
