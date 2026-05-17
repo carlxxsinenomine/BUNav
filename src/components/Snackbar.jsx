@@ -21,7 +21,7 @@ export default function Snackbar({ open, message = '', variant = 'info', onClose
     pointerEvents: 'auto',
     backgroundColor,
     color: 'white',
-    borderRadius: '10px',
+    borderRadius: '8px',
     padding: '12px 16px',
     boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
     fontWeight: 600,

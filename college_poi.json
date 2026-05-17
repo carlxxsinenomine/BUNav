@@ -1,0 +1,37 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "poi_canteen_west",
+      "type": "Feature",
+      "properties": {
+        "label": "BU West Canteen",
+        "color": "#f59e0b",
+        "icon": "restaurant"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72300000000000,
+          13.14300000000000
+        ],
+        "type": "Point"
+      }
+    },
+    {
+      "id": "poi_library_main",
+      "type": "Feature",
+      "properties": {
+        "label": "BU Main Library",
+        "color": "#3b82f6",
+        "icon": "library"
+      },
+      "geometry": {
+        "coordinates": [
+          123.72350000000000,
+          13.14350000000000
+        ],
+        "type": "Point"
+      }
+    }
+  ]
+}

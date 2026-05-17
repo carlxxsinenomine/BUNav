@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import * as turf from '@turf/turf'
 
 // 🔗 MongoDB API
-const API_URL = 'https://bu-nav-server.vercel.app/api'
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export default function SearchBar({ onSearch, onSelect, userLocation }) {
   const [input, setInput] = useState('')
@@ -126,11 +126,19 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
 
     const query = input.toLowerCase()
     const results = []
+    const seenLabels = new Set() // For deduplication
+
+    const addResult = (item) => {
+      if (!seenLabels.has(item.label)) {
+        seenLabels.add(item.label)
+        results.push(item)
+      }
+    }
 
     // 🏫 Campuses
     allData.campuses.forEach(campus => {
       if (campus.properties?.name?.toLowerCase().includes(query)) {
-        results.push({
+        addResult({
           type: 'campus',
           label: campus.properties.name,
           subLabel: 'University Campus',
@@ -140,27 +148,26 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
       }
     })
 
-    if (currentCampusName) {
-      allData.buildings.forEach(building => {
-        if (
-          building.properties?.name?.toLowerCase().includes(query) &&
-          building.properties.campus === currentCampusName
-        ) {
-          results.push({
-            type: 'building',
-            label: building.properties.name,
-            subLabel: building.properties.campus,
-            coordinates: building.geometry.coordinates,
-            data: building
-          })
-        }
-      })
-    }
+    // 🏢 Buildings (Searchable from anywhere)
+    allData.buildings.forEach(building => {
+      const nameMatch = building.properties?.name?.toLowerCase().includes(query)
+      const infoMatch = building.properties?.info?.toLowerCase().includes(query)
+      
+      if (nameMatch || infoMatch) {
+        addResult({
+          type: 'building',
+          label: building.properties.name || 'Unnamed Building',
+          subLabel: building.properties.campus || 'Outside Campus',
+          coordinates: building.geometry.coordinates,
+          data: building
+        })
+      }
+    })
 
     // 🚪 Gates
     allData.gates.forEach(gate => {
       if (gate.properties?.label?.toLowerCase().includes(query)) {
-        results.push({
+        addResult({
           type: 'gate',
           label: gate.properties.label,
           subLabel: 'Entrance / Exit',
@@ -172,7 +179,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
 
     setSuggestions(results.slice(0, 8))
     setShowSuggestions(true)
-  }, [input, allData, currentCampusName])
+  }, [input, allData])
 
   const handleSelect = (item) => {
     setInput(item.label)
@@ -199,7 +206,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
     >
       <div style={{
         backgroundColor: '#fff',
-        borderRadius: '16px',
+        borderRadius: '8px',
         boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
         display: 'flex',
         alignItems: 'center',
@@ -254,7 +261,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
         <div style={{
           marginTop: '8px',
           backgroundColor: '#fff',
-          borderRadius: '12px',
+          borderRadius: '8px',
           boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
           overflow: 'hidden'
         }}>

@@ -16,6 +16,7 @@
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
     "leaflet": "^1.9.4",
     "mapbox-gl": "^3.17.0",
     "maplibre-gl": "^5.15.0",
