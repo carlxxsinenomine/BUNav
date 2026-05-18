@@ -33,7 +33,7 @@ export default function DisclaimerModal() {
         </div>
         <h2 style={{ margin: '0 0 12px', color: '#111827', fontSize: '20px', fontWeight: '800' }}>Disclaimer</h2>
         <p style={{ color: '#4b5563', fontSize: '14px', lineHeight: '1.5', margin: '0 0 24px' }}>
-          Welcome to BU-Nav! Please be aware that the map data, including the default building labels provided by Mapbox, may be outdated or inaccurate. Please navigate safely.
+          Welcome to BU-Nav! Please be aware that the map data, including the default building labels provided by Mapbox, may be outdated or inaccurate. But rest assured that the colorized buildings are labelled correctly Please navigate safely.
         </p>
         <button
           onClick={handleDismiss}
