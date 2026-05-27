@@ -4,7 +4,7 @@ import * as turf from '@turf/turf'
 // 🔗 MongoDB API
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-export default function SearchBar({ onSearch, onSelect, userLocation }) {
+export default function SearchBar({ onSearch, onSelect, userLocation, onShareLocationPaste }) {
   const [input, setInput] = useState('')
   const [suggestions, setSuggestions] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
@@ -18,6 +18,15 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
 
   const [currentCampusName, setCurrentCampusName] = useState(null)
   const wrapperRef = useRef(null)
+
+  /* ================================
+     Parse a @loc: share string
+  ================================= */
+  const parseShareString = (text) => {
+    const match = text.trim().match(/^@loc:(-?\d+\.\d+),(-?\d+\.\d+)$/)
+    if (!match) return null
+    return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) }
+  }
 
   /* ================================
      1. Load Data from MongoDB
@@ -187,6 +196,30 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
     onSelect?.(item)
   }
 
+  const handleInputChange = (e) => {
+    const val = e.target.value
+    setInput(val)
+    setShowSuggestions(true)
+    // Detect @loc: share string
+    const parsed = parseShareString(val)
+    if (parsed && onShareLocationPaste) {
+      setInput(val)          // keep the text so user can see it
+      setShowSuggestions(false)
+      onShareLocationPaste(parsed)
+    }
+  }
+
+  const handlePaste = (e) => {
+    const pasted = e.clipboardData.getData('text')
+    const parsed = parseShareString(pasted.trim())
+    if (parsed && onShareLocationPaste) {
+      e.preventDefault()
+      setInput(pasted.trim())
+      setShowSuggestions(false)
+      onShareLocationPaste(parsed)
+    }
+  }
+
   /* ================================
      4. UI (UNCHANGED)
   ================================= */
@@ -221,10 +254,8 @@ export default function SearchBar({ onSearch, onSelect, userLocation }) {
         <input
           type="text"
           value={input}
-          onChange={(e) => {
-            setInput(e.target.value)
-            setShowSuggestions(true)
-          }}
+          onChange={handleInputChange}
+          onPaste={handlePaste}
           onFocus={() => setShowSuggestions(true)}
           placeholder={loading ? 'Loading map data...' : 'Search buildings, campuses...'}
           disabled={loading}

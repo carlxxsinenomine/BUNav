@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useCallback } from 'react'
 import mapboxgl from 'mapbox-gl'
 import MapboxDraw from '@mapbox/mapbox-gl-draw'
 import 'mapbox-gl/dist/mapbox-gl.css'
@@ -15,6 +15,7 @@ import PoiModal from './PoiModal'
 import BuildingInfoModal from './BuildingInfoModal'
 import BuildingPopup from './BuildingPopup'
 import PoiListPanel from './PoiListPanel'
+import LocationSharePopup from './LocationSharePopup'
 import { useNavigation } from '../hooks/useNavigation'
 import { useSnackbar } from '../hooks/useSnackbar'
 import { useBuildingSelection } from '../hooks/useBuildingSelection'
@@ -46,6 +47,12 @@ export default function Map() {
   // POI List State
   const [poiList, setPoiList] = useState([]);
   const [hiddenPoiLabels, setHiddenPoiLabels] = useState(new Set());
+
+  // Location Share State
+  const [locationShareEnabled, setLocationShareEnabled] = useState(true); // on by default
+  const locationShareEnabledRef = useRef(true); // readable inside map callbacks
+  const [clickedLocation, setClickedLocation] = useState(null); // { lngLat, screenPos }
+  const clickedLocationRef = useRef(null); // keep in sync for move handler
 
   // --- CUSTOM HOOKS ---
   const { snackbarOpen, snackbarMessage, snackbarVariant, showSnackbar, handleSnackbarClose } = useSnackbar();
@@ -331,15 +338,34 @@ export default function Map() {
 
       // --- TAP-TO-PLACE POI: map click handler ---
       mapRef.current.on('click', (e) => {
-        // Only fire if tap-poi mode is active, and the click is not on an interactive layer
-        if (!tapPoiModeRef.current) return
-        const features = mapRef.current.queryRenderedFeatures(e.point, {
+        if (tapPoiModeRef.current) {
+          // TAP-POI mode: place a POI
+          const features = mapRef.current.queryRenderedFeatures(e.point, {
+            layers: ['colored-buildings-fill', 'college-poi-circle']
+          })
+          if (features.length > 0) return
+          setPendingPoiCoords([e.lngLat.lng, e.lngLat.lat])
+          setPoiInput({ label: '', color: '#f59e0b' })
+          setShowPoiModal(true)
+          return
+        }
+
+        // --- LOCATION SHARE: show copy popup on any empty-map click ---
+        // Guard: feature must be enabled
+        if (!locationShareEnabledRef.current) return
+        // Only skip if the user clicked a colored building or a POI marker
+        const interactiveFeatures = mapRef.current.queryRenderedFeatures(e.point, {
           layers: ['colored-buildings-fill', 'college-poi-circle']
         })
-        if (features.length > 0) return // clicked an existing interactive feature, ignore
-        setPendingPoiCoords([e.lngLat.lng, e.lngLat.lat])
-        setPoiInput({ label: '', color: '#f59e0b' })
-        setShowPoiModal(true)
+        if (interactiveFeatures.length > 0) return // let those layers handle it
+
+        const point = mapRef.current.project(e.lngLat)
+        const payload = {
+          lngLat: { lng: e.lngLat.lng, lat: e.lngLat.lat },
+          screenPos: { x: point.x, y: point.y },
+        }
+        clickedLocationRef.current = payload
+        setClickedLocation({ ...payload })
       })
 
       loadCampusesGeoJSON()
@@ -407,6 +433,19 @@ export default function Map() {
         setIsLocationEnabled(false);
         console.warn('Geolocation failed or was denied.');
       })
+
+      // Keep location-share popup anchored during pan/zoom
+      const updateSharePopupPos = () => {
+        if (!clickedLocationRef.current) return
+        const { lngLat } = clickedLocationRef.current
+        const point = mapRef.current.project([lngLat.lng, lngLat.lat])
+        const updated = { lngLat, screenPos: { x: point.x, y: point.y } }
+        clickedLocationRef.current = updated
+        setClickedLocation({ ...updated })
+      }
+      mapRef.current.on('move', updateSharePopupPos)
+      mapRef.current.on('zoom', updateSharePopupPos)
+      mapRef.current.on('resize', updateSharePopupPos)
     })
 
     return () => {
@@ -478,6 +517,19 @@ export default function Map() {
 
   const handleTogglePOI = () => {
     setShowPoiListPanel(prev => !prev);
+  }
+
+  const handleToggleLocationShare = () => {
+    setLocationShareEnabled(prev => {
+      const next = !prev
+      locationShareEnabledRef.current = next
+      // Dismiss any open popup when disabling
+      if (!next) {
+        setClickedLocation(null)
+        clickedLocationRef.current = null
+      }
+      return next
+    })
   }
 
   // Effect to filter layers and markers when hiddenPoiLabels changes
@@ -695,7 +747,56 @@ export default function Map() {
 
       <div ref={containerRef} style={{ width: '100%', height: '100vh', position: 'relative' }} />
 
-      <SearchBar onSearch={handleSearch} onSelect={handleSearchSelect} userLocation={userLocation} />
+      <SearchBar
+        onSearch={handleSearch}
+        onSelect={handleSearchSelect}
+        userLocation={userLocation}
+        onShareLocationPaste={(lngLat) => {
+          if (!mapRef.current) return
+          const coords = [lngLat.lng, lngLat.lat]
+
+          // Remove existing search-marker if any
+          if (mapRef.current.getLayer('search-marker')) {
+            mapRef.current.removeLayer('search-marker')
+            mapRef.current.removeSource('search-marker')
+          }
+
+          // Add a purple pin on the map
+          mapRef.current.addSource('search-marker', {
+            type: 'geojson',
+            data: { type: 'Feature', geometry: { type: 'Point', coordinates: coords } },
+          })
+          mapRef.current.addLayer({
+            id: 'search-marker',
+            type: 'circle',
+            source: 'search-marker',
+            paint: {
+              'circle-radius': 12,
+              'circle-color': '#6366f1',
+              'circle-stroke-width': 3,
+              'circle-stroke-color': '#fff',
+              'circle-opacity': 0.9
+            },
+          })
+
+          // Fly to the location
+          mapRef.current.flyTo({ center: coords, zoom: 17, pitch: 50, duration: 1500 })
+
+          // Synthesise a GeoJSON feature so BuildingPopup + Navigate Here work
+          const sharedFeature = {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: coords },
+            properties: {
+              name: `Shared Location`,
+              description: `${lngLat.lat.toFixed(6)}, ${lngLat.lng.toFixed(6)}`,
+            },
+          }
+          setSelectedBuilding(sharedFeature)
+          setBuildingInput({ name: 'Shared Location', color: '#6366f1' })
+          setIsSavedBuilding(false)
+          setShowBuildingModal(true)
+        }}
+      />
 
       {/* --- CUSTOM VERTICAL TOOLBAR --- */}
       <MapToolbar 
@@ -706,11 +807,13 @@ export default function Map() {
         onToggle3D={handleToggle3D}
         onTogglePOI={handleTogglePOI}
         onToggleTapPoiMode={handleToggleTapPoiMode}
+        onToggleLocationShare={handleToggleLocationShare}
         onShowInfoModal={() => setShowInfoModal(true)}
         isLocationEnabled={isLocationEnabled}
         is3DMode={is3DMode}
         showPoiListPanel={showPoiListPanel}
         tapPoiMode={tapPoiMode}
+        locationShareEnabled={locationShareEnabled}
       />
 
       {/* --- ERROR MESSAGE --- */}
@@ -749,6 +852,18 @@ export default function Map() {
         showSnackbar={showSnackbar}
         handleLocateUser={handleLocateUser}
       />
+
+      {/* --- LOCATION SHARE POPUP --- */}
+      {clickedLocation && (
+        <LocationSharePopup
+          lngLat={clickedLocation.lngLat}
+          screenPos={clickedLocation.screenPos}
+          onClose={() => {
+            setClickedLocation(null)
+            clickedLocationRef.current = null
+          }}
+        />
+      )}
 
       {/* --- SNACKBAR --- */}
       <Snackbar open={snackbarOpen} message={snackbarMessage} variant={snackbarVariant} onClose={handleSnackbarClose} />
