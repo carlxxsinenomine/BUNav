@@ -1,4 +1,4 @@
-# BUNav - Bicol University Navigation System
+# BUNav — Bicol University Navigation System
 
 <p align="center">
   <img src="public/BUNav_logo.svg" width="150" alt="BUNav Logo">
@@ -8,139 +8,185 @@ A full-stack, React-based 3D campus navigation application built with Mapbox GL,
 
 ---
 
-## 🌟 Key Features
+## Key Features
 
-- **🗺️ Interactive 3D Map**: Fluid, high-performance map rendering powered by Mapbox GL.
-- **🛣️ Turn-by-turn Navigation**: Integrated Mapbox Directions API for calculating exact routes (Walking, Cycling, Driving) between any two points.
-- **🏢 Building Directory & Information**: Search and navigate to specific buildings. Add descriptions and metadata to any building using the interactive UI.
-- **📍 Custom Points of Interest (POI)**: Drop custom colored pins anywhere on the map (e.g., parking, restrooms, canteens) and save them to the database. Toggle specific locations (like Gates or the CS Canteen) instantly via the POI List Panel.
-- **🧭 Real-time GPS Tracking**: Follow your movement live on the map while navigating.
-- **🔍 Global Search**: Quickly find gates, campuses, and individual buildings using the dynamic search bar.
-- **🛡️ Secure & Rate-Limited API**: Backend endpoints are secured with `express-rate-limit` to prevent DoS attacks and database spamming.
-- **☁️ Persistent Storage**: Uses Express and MongoDB to save all custom buildings, POIs, and user-generated map data.
+### Map & Navigation
+- **Interactive 3D Map** — Fluid map rendering with switchable 2D/3D perspective powered by Mapbox GL.
+- **Turn-by-turn Navigation** — Calculates walking, cycling, or driving routes between your location and any destination using the Mapbox Directions API.
+- **Real-time GPS Tracking** — Follows your movement live on the map and automatically advances navigation steps as you move.
+- **Campus Auto-zoom** — Clicking a campus name at the overview zoom level flies the map into that campus boundary.
+
+### Search & Discovery
+- **Global Search Bar** — Find campuses, buildings, gates, and points of interest by name. Supports partial matching and deduplication.
+- **Building Directory** — Every searchable building shows its campus name and, when clicked, opens a popup with building metadata and a navigation option.
+- **POI List Panel** — Toggle visibility of individual POI categories (e.g., Main Gates, canteens) from a side panel without removing them from the database.
+
+### Location Sharing
+- **Share a Location** — Click anywhere on the map (outside of buildings and POI markers) and a popup appears showing the coordinates as a shareable `@loc:lat,lng` string. Click **Copy Location** to copy it to clipboard.
+- **Paste to Navigate** — Paste a `@loc:` string directly into the search bar. The map instantly flies to those coordinates, drops a pin, and opens the navigation popup so you can route to the shared location.
+- **Toggle On/Off** — The pin icon in the toolbar enables or disables the location sharing feature. When disabled, map clicks no longer open the share popup.
+
+### Points of Interest
+- **Custom POI Pins** — Drop color-coded pins anywhere on the map with a custom label and save them to the database.
+- **Persistent Storage** — All custom buildings and POIs survive page refreshes via the Express/MongoDB backend.
+
+### Toolbar Controls
+The right-side toolbar is collapsible. The **+** and **−** zoom buttons are always visible. The chevron button below them expands or collapses the rest of the controls:
+
+| Button | Function |
+|--------|----------|
+| Reset North | Resets the map bearing and pitch to north-up 2D |
+| Locate Me | Triggers the GPS geolocate control |
+| 3D | Toggles between 3D (pitched) and flat 2D view |
+| POI | Opens/closes the POI List Panel |
+| Pin icon | Enables/disables location sharing on map click |
+| Info | Opens the app information modal |
 
 ---
 
-## 🛠️ Technology Stack
+## Technology Stack
 
-**Frontend:**
-- **React 19** - UI Framework
-- **Vite** - Build Tool & Dev Server
-- **Mapbox GL JS** - 3D Map Rendering
-- **@mapbox/mapbox-gl-draw** - Map drawing tools
-- **@turf/turf** - Advanced geospatial analysis
+**Frontend**
+- React 19 — UI framework
+- Vite — build tool and dev server
+- Mapbox GL JS — 3D map rendering
+- @mapbox/mapbox-gl-draw — drawing tools
+- @turf/turf — geospatial analysis
 
-**Backend & Database:**
-- **Node.js + Express** - REST API Server
-- **MongoDB + Mongoose** - Database and schema modeling
-- **dotenv & cors & express-rate-limit** - Environment, security, and rate limiting middlewares
+**Backend & Database**
+- Node.js + Express — REST API server
+- MongoDB + Mongoose — database and schema modeling
+- dotenv, cors, express-rate-limit — environment config, security, and rate limiting
 
 ---
 
-## 📁 Project Architecture
-
-The codebase has been meticulously modularized for scalability and easy maintenance:
+## Project Structure
 
 ```text
 BUNav/
 ├── server.js                    # Express backend server
-├── check_db.cjs                 # Utility script to initialize/check MongoDB
-├── public/                      
-│   ├── BUNav_logo.svg           # Application logo
-│   └── vite.svg                 
+├── check_db.cjs                 # Utility to initialize/verify MongoDB collections
+├── public/
+│   └── BUNav_logo.svg
 ├── src/
-│   ├── components/              # UI Components
-│   │   ├── Three3DMap.jsx       # Main container coordinating map & hooks
-│   │   ├── SearchBar.jsx        # Search functionality
-│   │   ├── MapToolbar.jsx       # Vertical action toolbar
-│   │   ├── NavigationPanel.jsx  # HUD for active routing instructions
-│   │   ├── PoiListPanel.jsx     # Side panel for toggling POI visibility
-│   │   ├── Snackbar.jsx         # Custom toast notifications
-│   │   └── Modals/Popups        # AppInfoModal, DisclaimerModal, BuildingInfoModal, PoiModal, BuildingPopup
-│   ├── hooks/                   # Custom business logic hooks
-│   │   ├── useNavigation.js     # Routing and active trip tracking
-│   │   ├── usePoi.js            # Dropping and managing Points of Interest
+│   ├── components/
+│   │   ├── Three3DMap.jsx       # Main map container — coordinates all hooks and UI
+│   │   ├── SearchBar.jsx        # Search input with @loc: paste detection
+│   │   ├── MapToolbar.jsx       # Collapsible vertical action toolbar
+│   │   ├── LocationSharePopup.jsx # Floating copy-location card
+│   │   ├── NavigationPanel.jsx  # Active routing HUD with step instructions
+│   │   ├── BuildingPopup.jsx    # Popup card for buildings, POIs, and shared locations
+│   │   ├── PoiListPanel.jsx     # Side panel for toggling POI layer visibility
+│   │   ├── PoiModal.jsx         # Modal for naming and coloring a new POI pin
+│   │   ├── AppInfoModal.jsx     # App information and credits modal
+│   │   └── Snackbar.jsx         # Toast notification component
+│   ├── hooks/
+│   │   ├── useNavigation.js     # Routing, step tracking, and trip management
+│   │   ├── usePoi.js            # Dropping and persisting Points of Interest
 │   │   ├── useBuildingInfo.js   # Updating building metadata
-│   │   ├── useBuildingSelection.js # Managing active selections
-│   │   └── useSnackbar.js       # Toast state management
+│   │   ├── useBuildingSelection.js # Managing the active building/POI selection
+│   │   └── useSnackbar.js       # Toast notification state
 │   ├── utils/
-│   │   └── geoUtils.js          # Turf.js distance and coordinate utilities
-│   ├── main.jsx                 # React DOM mount point
-│   └── index.css                # Global styles
-├── .env                         # Environment variables (API keys, DB URI)
-└── package.json                 # Dependencies
+│   │   └── geoUtils.js          # Distance, bounds, and coordinate helpers
+│   └── main.jsx
+├── .env                         # Environment variables (see setup below)
+└── package.json
 ```
 
 ---
 
-## 🚀 Installation & Setup
+## Installation & Setup
 
-### 1. Prerequisites
-- Node.js (v18 or higher recommended)
-- MongoDB instance (Local or Atlas)
-- A Mapbox Access Token ([Get one here](https://mapbox.com))
+### Prerequisites
+- Node.js v18 or higher
+- MongoDB instance (local or Atlas)
+- A Mapbox access token — [get one at mapbox.com](https://mapbox.com)
 
-### 2. Clone the Repository
+### 1. Clone the repository
 ```bash
 git clone <repository-url>
 cd BUNav
 ```
 
-### 3. Install Dependencies
+### 2. Install dependencies
 ```bash
 npm install
 ```
 
-### 4. Configure Environment Variables
-Create a `.env` file in the root of the project and add your keys:
+### 3. Configure environment variables
+Create a `.env` file in the project root:
 ```env
-# Mapbox Token for frontend rendering and routing
-VITE_MAPBOX_API_KEY=your_mapbox_api_key_here
-
-# MongoDB Connection String (defaults to localhost if empty)
+VITE_MAPBOX_API_KEY=your_mapbox_access_token
 MONGODB_URI=mongodb://127.0.0.1:27017/BUNavDB
-
-# Backend Port
 PORT=5000
 ```
 
-### 5. Initialize the Database
-Run the provided database script to seed the initial campus gates and boundaries into MongoDB:
+### 4. Initialize the database
+Seed the initial campus boundaries and gate data into MongoDB:
 ```bash
 node check_db.cjs
 ```
 
-### 6. Start the Application
+### 5. Start the application
+Open two terminals and run both servers simultaneously.
 
-You'll need to run both the backend Express server and the Vite development server.
-
-**Terminal 1 (Backend API):**
+**Terminal 1 — Backend API:**
 ```bash
 node server.js
 ```
 
-**Terminal 2 (Frontend Client):**
+**Terminal 2 — Frontend client:**
 ```bash
 npm run dev
 ```
 
-The application will now be available at `http://localhost:5173`.
+The app will be available at **http://localhost:5173**.
 
 ---
 
-## 📜 Available Scripts
+## Using the App
 
-- `npm run dev`: Starts the Vite development server.
-- `npm run build`: Bundles the React application for production.
-- `npm run preview`: Previews the production build locally.
-- `npm run lint`: Runs ESLint to check code quality.
-- `node server.js`: Starts the Express backend on port 5000.
+### Navigating the map
+- **Pan** — click and drag
+- **Zoom** — scroll wheel, or use the **+** / **−** toolbar buttons
+- **Rotate / Tilt** — right-click and drag, or use two fingers on touch
+- **Reset view** — click the reset button in the toolbar to return to north-up 2D
+
+### Finding a location
+1. Type in the search bar at the top of the screen.
+2. Select a result — the map flies to that campus, building, or gate.
+3. For buildings and POIs, a popup appears with a **Navigate Here** option.
+
+### Navigating to a destination
+1. Locate yourself first by clicking the **Locate Me** button (enable GPS when prompted).
+2. Search for a destination or click a building/POI on the map.
+3. Choose a transport mode (Walking, Cycling, or Driving) in the popup and tap **Navigate Here**.
+4. Follow the step-by-step instructions in the navigation panel. Tap the stop button to end navigation.
+
+### Sharing a location
+1. Make sure the **pin icon** in the toolbar is active (indigo with a pulsing dot).
+2. Click anywhere on the map that is not a building or POI.
+3. A **Share Location** popup appears with a `@loc:lat,lng` string.
+4. Click **Copy Location** and send the string to someone.
+5. The recipient pastes it into the search bar — the map flies to that point and opens a navigation popup.
 
 ---
 
-## 📚 Useful Resources
+## Available Scripts
 
-- [Mapbox GL JS Docs](https://docs.mapbox.com/mapbox-gl-js/)
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Bundle the React app for production |
+| `npm run preview` | Preview the production build locally |
+| `npm run lint` | Run ESLint |
+| `node server.js` | Start the Express backend on port 5000 |
+
+---
+
+## References
+
+- [Mapbox GL JS Documentation](https://docs.mapbox.com/mapbox-gl-js/)
 - [Mapbox Directions API](https://docs.mapbox.com/api/navigation/directions/)
-- [Turf.js Geospatial Engine](https://turfjs.org/)
-- [Mongoose Documentation](https://mongoosejs.com/docs/)
+- [Turf.js](https://turfjs.org/)
+- [Mongoose](https://mongoosejs.com/docs/)
