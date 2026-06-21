@@ -48,7 +48,7 @@ export default function AppInfoModal({ showInfoModal, setShowInfoModal }) {
               - Now you can use the Navigation feature of the app. Enjoy!
             </p>
           </section>
-          <section>
+          {/* <section>
             <h3 style={{ fontSize: '12px', fontWeight: '700', color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Developer</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div style={{ width: '40px', height: '40px', backgroundColor: '#f3f4f6', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', color: '#374151' }}>CJ</div>
@@ -57,13 +57,13 @@ export default function AppInfoModal({ showInfoModal, setShowInfoModal }) {
                 <div style={{ fontSize: '13px', color: '#6b7280' }}>Developer</div>
               </div>
             </div>
-          </section>
+          </section> */}
 
-          <div style={{ backgroundColor: '#f9fafb', padding: '16px', borderRadius: '8px', border: '1px solid #f3f4f6' }}>
+          {/* <div style={{ backgroundColor: '#f9fafb', padding: '16px', borderRadius: '8px', border: '1px solid #f3f4f6' }}>
             <p style={{ fontSize: '12px', color: '#9ca3af', margin: '0', textAlign: 'center' }}>
               Powered by Mapbox GL JS & BU-Nav Server API. <br /> © 2026 University Navigation Project.
             </p>
-          </div>
+          </div> */}
         </div>
       </div>
     </div>
