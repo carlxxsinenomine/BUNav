@@ -37,34 +37,50 @@ app.get("/", (_req, res) => {
 });
 
 /* =========================
-   Start Server
-=========================
-   Kept in a function so importing `app` (e.g. with Supertest) neither
-   opens a port nor connects to MongoDB.
-*/
-export function startServer() {
-  mongoose
-    .connect(env.MONGODB_URI, {
-      dbName: env.DATABASE_NAME
-    })
-    .then(() => console.log("✅ MongoDB connected"))
-    .catch(err => {
-      console.error("❌ MongoDB connection error:", err);
-      process.exit(1);
-    });
+   Database connection
+   Cached so serverless invocations reuse a single connection.
+========================= */
+let connectionPromise = null;
 
+export function connectDatabase() {
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(env.MONGODB_URI, { dbName: env.DATABASE_NAME })
+      .then(() => console.log("✅ MongoDB connected"))
+      .catch((err) => {
+        console.error("❌ MongoDB connection error:", err);
+        connectionPromise = null;
+        // process.exit is for the long-running local process only; never kill a serverless instance.
+        if (!process.env.VERCEL) process.exit(1);
+      });
+  }
+  return connectionPromise;
+}
+
+// On Vercel the module is imported by the platform, so `startServer()` never runs.
+// Connect on import there; locally, `startServer()` connects when it starts listening.
+if (process.env.VERCEL) {
+  connectDatabase();
+}
+
+/* =========================
+   Start Server (local only)
+========================= */
+export function startServer() {
+  connectDatabase();
   app.listen(env.PORT, () => {
     console.log(`🚀 Server running at http://localhost:${env.PORT}`);
   });
 }
 
-function isRunDirectly() {
+/** True when the given entry URL is the file Node was invoked with. */
+export function isRunDirectly(moduleUrl) {
   if (!process.argv[1]) return false;
   const entryUrl = pathToFileURL(path.resolve(process.argv[1])).href;
-  return entryUrl === import.meta.url;
+  return entryUrl === moduleUrl;
 }
 
-if (isRunDirectly()) {
+if (isRunDirectly(import.meta.url)) {
   startServer();
 }
 

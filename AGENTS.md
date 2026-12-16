@@ -13,6 +13,13 @@ This document establishes the standards for working on **BUNav** (Bicol Universi
 - **Update Core Tech Stack:** When a new library or tool is adopted, add it here and note its role. Distinguish *active* dependencies from installed-but-unused ones — do not assume a package in `package.json` is actually in use.
 - **Secrets and env vars:** `.env` is ignored via `*.env` in `.gitignore`; never commit it. `VITE_*` variables are embedded in the browser bundle at build time — `VITE_MAPBOX_API_KEY` must be a **public** Mapbox token restricted by URL, never a secret token. Backend-only config (`MONGODB_URI`, `DATABASE_NAME`, `B_COL`, `C_COL`, `P_COL`, `PORT`) belongs in `.env` and must never be referenced from client code.
 
+### Git Workflow
+- **Commit and push after every change:** After any code, config, or documentation change, stage the relevant files, write a short descriptive commit message, and `git push` to the current branch's upstream (`origin/main` by default). Treat this as part of the task — do not leave work uncommitted waiting to be asked.
+- **Verify before pushing:** check `git status --short` and confirm `.env`, credentials, `node_modules/`, and `dist/` are not staged. Never force-push, amend someone else's commit, or include unrelated files.
+- **When verification passes:** run `npm run lint`, `npm test`, and `npm run build` before committing when the change affects code; include the result in the final report.
+- **If the push fails** (auth, network, missing upstream), report the exact error and the commit hash instead of claiming success. Only use `git push -u origin <branch>` when the remote is explicitly authorised.
+- **Keep commits focused:** one logical change per commit; for longer tasks, commit at natural checkpoints (e.g. once tests are green).
+
 ## Core Tech Stack
 
 * **Frontend:** React 19 (`react ^19.0.0-rc.1`, `react-dom ^19.0.0-rc.1`), JSX `.jsx` files, Vite `^7.2.4` with `@vitejs/plugin-react ^5.1.1`. The package is ESM (`"type": "module"`). State is local React state via `useState`/`useRef`/`useEffect`/`useCallback` — no external state-management library.
@@ -20,7 +27,7 @@ This document establishes the standards for working on **BUNav** (Bicol Universi
 * **Mapping (installed, verify before use):** `maplibre-gl ^5.15.0`, `leaflet ^1.9.4`, `react-leaflet ^5.0.0-rc.2`, and `osmbuildings ^0.2.0-b` are dependencies but are not the active map surface. Confirm with a quick search before building on them; do not mix renderers into the Mapbox map.
 * **Geospatial:** `@turf/turf ^7.3.1` is available (geofencing is planned in `TODO.md`). Pure helpers live in `src/domain/entities/geo.js` (haversine `getDistance`, `findClosestCoordIndex`, `getBuildingCenterCoordinates`); `src/utils/geoUtils.js` is a compatibility re-export shim, and the Mapbox-specific bounds helper lives in `src/infrastructure/mapbox/mapboxMap.js`. **GeoJSON coordinates are `[lng, lat]`**, while UI/location state often uses `{ latitude, longitude }` — convert through `src/domain/entities/latLng.js`, never ad hoc.
 * **Routing:** Mapbox Directions API v5 (`walking` / `cycling` / `driving` profiles) behind the `DirectionsService` port; the concrete client is `src/infrastructure/mapbox/mapboxDirections.js`, orchestrated by `navigateTo` in the domain. Step coordinates are used for live step advancement against the user's GPS position.
-* **Backend:** Node.js + Express `^5.2.1`; `server.js` is a thin entry point and all wiring lives under `server/` (config, models, repository, routes, middleware, `index.js` composition root). `cors ^2.8.5`, `dotenv ^17.2.3`, and `express-rate-limit ^8.5.2` (global limiter: 200 requests/15 min on `/api/`; `postPatchLimiter`: 30 writes/15 min on mutation routes). All new write routes must use `postPatchLimiter`.
+* **Backend:** Node.js + Express `^5.2.1`; `server.js` is a thin entry point and all wiring lives under `server/` (config, models, repository, routes, middleware, `index.js` composition root). **Vercel constraint:** `server.js` must keep a direct `import express from "express"` — Vercel's `@vercel/node` builder discovers the Express entrypoint by scanning for it — and default-export the assembled `app` (no `listen`) for serverless. `startServer()` runs only when Node invokes `server.js` directly. MongoDB connects via `connectDatabase()` lazily; on Vercel (`process.env.VERCEL`) it connects at import, locally from `startServer()`. `cors ^2.8.5`, `dotenv ^17.2.3`, and `express-rate-limit ^8.5.2` (global limiter: 200 requests/15 min on `/api/`; `postPatchLimiter`: 30 writes/15 min on mutation routes). All new write routes must use `postPatchLimiter`.
 * **Database:** MongoDB via Mongoose `^9.1.3`. Each collection stores **one document that is a raw `FeatureCollection`** using a `strict: false` schema. Do not restructure or normalize this GeoJSON. Collection names come from env (`B_COL`, `C_COL`, `P_COL` with `college_poi` fallback); after mutating `doc.features`, always call `doc.markModified("features")` before `save()`.
 * **Seed & maintenance scripts:** Root-level JSON (`buildings.json`, `campuses.json`, `college_poi.json`, `main_gates.json`) plus `check_db.cjs`, `seed_poi.cjs`, `migrate_gates.cjs`, `increase_radius.cjs`, `reduce_radius.cjs`. These are CommonJS by design (`.cjs` because the package is ESM) — keep new maintenance scripts as `.cjs` with `require()`.
 * **API access (client):** `API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'` lives in `src/app/services.js` — the single composition root that creates the concrete adapters. Components and hooks obtain them through `ServicesProvider` / `useServices`, never by importing `fetch` directly. `vite.config.js` also defines `__VITE_MAPBOX_API_KEY__` from `process.env.VITE_MAPBOX_API_KEY`.
@@ -54,7 +61,7 @@ Keep the rings separated. Dependencies flow inward: Components → Hooks → Use
 
 ```text
 BUNav/
-├── server.js                 # Thin entry point: imports startServer() from server/index.js
+├── server.js                 # Thin entry: direct express import for Vercel, exports app, starts locally
 ├── server/                   # Backend composition root and adapters
 │   ├── index.js              # Builds app, mounts routers/health check, exports app + startServer
 │   ├── config/env.js
