@@ -19,6 +19,7 @@ export default function BuildingPopup({
 
   const cardWidth = 260;
   const cardHeight = 170;
+  /* eslint-disable react-hooks/refs -- container size is read here to clamp the popup */
   const container = containerRef.current;
   const cw = container ? container.clientWidth : window.innerWidth;
   const ch = container ? container.clientHeight : window.innerHeight;
@@ -26,6 +27,7 @@ export default function BuildingPopup({
   let top = popupPos.y - cardHeight - 12;
   left = Math.max(8, Math.min(left, cw - cardWidth - 8));
   top = Math.max(8, Math.min(top, ch - cardHeight - 8));
+  /* eslint-enable react-hooks/refs */
 
   const arrowWidth = 20;
   const arrowHalf = arrowWidth / 2;

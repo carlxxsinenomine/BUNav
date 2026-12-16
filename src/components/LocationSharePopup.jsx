@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { encodeLocationShare } from '../domain/useCases/shareLocation';
 
 /**
  * LocationSharePopup
@@ -15,7 +16,7 @@ export default function LocationSharePopup({ lngLat, screenPos, onClose }) {
 
   if (!lngLat || !screenPos) return null;
 
-  const shareString = `@loc:${lngLat.lat.toFixed(6)},${lngLat.lng.toFixed(6)}`;
+  const shareString = encodeLocationShare(lngLat);
 
   const handleCopy = async () => {
     try {

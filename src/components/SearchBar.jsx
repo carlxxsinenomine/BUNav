@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
-import * as turf from '@turf/turf'
+import { useServices } from '../app/useServices'
+import { parseLocationShare } from '../domain/useCases/shareLocation'
+import {
+  assignBuildingsToCampuses,
+  detectCampus,
+  searchLocations,
+} from '../domain/useCases/searchLocations'
 
-// 🔗 MongoDB API
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-export default function SearchBar({ onSearch, onSelect, userLocation, onShareLocationPaste }) {
+// onSearch is intentionally ignored: suggestions are rendered locally.
+export default function SearchBar({ onSelect, userLocation, onShareLocationPaste }) {
+  const { placeRepository } = useServices()
   const [input, setInput] = useState('')
   const [suggestions, setSuggestions] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
@@ -13,79 +18,32 @@ export default function SearchBar({ onSearch, onSelect, userLocation, onShareLoc
   const [allData, setAllData] = useState({
     gates: [],
     campuses: [],
-    buildings: []
+    buildings: [],
   })
 
-  const [currentCampusName, setCurrentCampusName] = useState(null)
+  const [_currentCampusName, setCurrentCampusName] = useState(null)
   const wrapperRef = useRef(null)
 
   /* ================================
-     Parse a @loc: share string
-  ================================= */
-  const parseShareString = (text) => {
-    const match = text.trim().match(/^@loc:(-?\d+\.\d+),(-?\d+\.\d+)$/)
-    if (!match) return null
-    return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) }
-  }
-
-  /* ================================
-     1. Load Data from MongoDB
+     1. Load Data from the API through the repository port
   ================================= */
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [gatesRes, campusesRes, buildingsRes] = await Promise.all([
-          fetch(`${API_URL}/college-poi`),
-          fetch(`${API_URL}/campuses`),
-          fetch(`${API_URL}/buildings`)
+        const [gatesGeo, campusesGeo, buildingsGeo] = await Promise.all([
+          placeRepository.getCollegePoi(),
+          placeRepository.getCampuses(),
+          placeRepository.getBuildings(),
         ])
-
-        const gatesGeo = await gatesRes.json()
-        const campusesGeo = await campusesRes.json()
-        const buildingsGeo = await buildingsRes.json()
 
         const gates = gatesGeo.features || []
         const campuses = campusesGeo.features || []
         const buildings = buildingsGeo.features || []
 
-        // 🧠 Assign campus to each building (geofencing)
-        const processedBuildings = buildings.map(building => {
-          let campusName = 'Outside Campus'
-          let point = null
+        // Assign campus to each building (geofencing)
+        const processedBuildings = assignBuildingsToCampuses({ buildings, campuses })
 
-          if (building.geometry?.type === 'Polygon') {
-            point = turf.centerOfMass(building)
-          } else if (building.geometry?.type === 'Point') {
-            point = building
-          }
-
-          if (point) {
-            for (const campus of campuses) {
-              if (
-                campus.geometry?.type === 'Polygon' &&
-                turf.booleanPointInPolygon(point, campus)
-              ) {
-                campusName = campus.properties?.name
-                break
-              }
-            }
-          }
-
-          return {
-            ...building,
-            properties: {
-              ...building.properties,
-              campus: campusName
-            }
-          }
-        })
-
-        setAllData({
-          gates,
-          campuses,
-          buildings: processedBuildings
-        })
-
+        setAllData({ gates, campuses, buildings: processedBuildings })
         setLoading(false)
       } catch (err) {
         console.error('Search data load failed:', err)
@@ -103,25 +61,15 @@ export default function SearchBar({ onSearch, onSelect, userLocation, onShareLoc
 
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
+  }, [placeRepository])
 
   /* ================================
      2. Detect User Campus
   ================================= */
   useEffect(() => {
-    if (!userLocation || !allData.campuses.length) {
-      setCurrentCampusName(null)
-      return
-    }
-
-    const userPoint = turf.point(userLocation)
-
-    const campus = allData.campuses.find(c =>
-      c.geometry?.type === 'Polygon' &&
-      turf.booleanPointInPolygon(userPoint, c)
-    )
-
-    setCurrentCampusName(campus?.properties?.name || null)
+    // Derived from external geolocation data.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrentCampusName(detectCampus({ campuses: allData.campuses, userLocation }))
   }, [userLocation, allData.campuses])
 
   /* ================================
@@ -129,64 +77,12 @@ export default function SearchBar({ onSearch, onSelect, userLocation, onShareLoc
   ================================= */
   useEffect(() => {
     if (!input.trim()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSuggestions([])
       return
     }
 
-    const query = input.toLowerCase()
-    const results = []
-    const seenLabels = new Set() // For deduplication
-
-    const addResult = (item) => {
-      if (!seenLabels.has(item.label)) {
-        seenLabels.add(item.label)
-        results.push(item)
-      }
-    }
-
-    // 🏫 Campuses
-    allData.campuses.forEach(campus => {
-      if (campus.properties?.name?.toLowerCase().includes(query)) {
-        addResult({
-          type: 'campus',
-          label: campus.properties.name,
-          subLabel: 'University Campus',
-          coordinates: campus.geometry.coordinates,
-          data: campus
-        })
-      }
-    })
-
-    // 🏢 Buildings (Searchable from anywhere)
-    allData.buildings.forEach(building => {
-      const nameMatch = building.properties?.name?.toLowerCase().includes(query)
-      const infoMatch = building.properties?.info?.toLowerCase().includes(query)
-      
-      if (nameMatch || infoMatch) {
-        addResult({
-          type: 'building',
-          label: building.properties.name || 'Unnamed Building',
-          subLabel: building.properties.campus || 'Outside Campus',
-          coordinates: building.geometry.coordinates,
-          data: building
-        })
-      }
-    })
-
-    // 🚪 Gates
-    allData.gates.forEach(gate => {
-      if (gate.properties?.label?.toLowerCase().includes(query)) {
-        addResult({
-          type: 'gate',
-          label: gate.properties.label,
-          subLabel: (gate.category === 'Main Gates' || gate.properties?.category === 'Main Gates') ? 'Entrance / Exit' : 'Point of Interest',
-          coordinates: gate.geometry.coordinates,
-          data: gate
-        })
-      }
-    })
-
-    setSuggestions(results.slice(0, 8))
+    setSuggestions(searchLocations(allData, input))
     setShowSuggestions(true)
   }, [input, allData])
 
@@ -201,9 +97,9 @@ export default function SearchBar({ onSearch, onSelect, userLocation, onShareLoc
     setInput(val)
     setShowSuggestions(true)
     // Detect @loc: share string
-    const parsed = parseShareString(val)
+    const parsed = parseLocationShare(val)
     if (parsed && onShareLocationPaste) {
-      setInput(val)          // keep the text so user can see it
+      setInput(val) // keep the text so user can see it
       setShowSuggestions(false)
       onShareLocationPaste(parsed)
     }
@@ -211,7 +107,7 @@ export default function SearchBar({ onSearch, onSelect, userLocation, onShareLoc
 
   const handlePaste = (e) => {
     const pasted = e.clipboardData.getData('text')
-    const parsed = parseShareString(pasted.trim())
+    const parsed = parseLocationShare(pasted.trim())
     if (parsed && onShareLocationPaste) {
       e.preventDefault()
       setInput(pasted.trim())

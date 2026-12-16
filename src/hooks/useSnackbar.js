@@ -10,14 +10,14 @@ export function useSnackbar() {
     setSnackbarVariant(variant);
     setSnackbarOpen(true);
     if (duration > 0) {
-      try { window.clearTimeout(window.__snackTimer); } catch (e) { }
+      window.clearTimeout(window.__snackTimer)
       window.__snackTimer = window.setTimeout(() => setSnackbarOpen(false), duration);
     }
   };
 
   const handleSnackbarClose = () => {
     setSnackbarOpen(false);
-    try { window.clearTimeout(window.__snackTimer); } catch (e) { }
+    window.clearTimeout(window.__snackTimer)
   };
 
   return {

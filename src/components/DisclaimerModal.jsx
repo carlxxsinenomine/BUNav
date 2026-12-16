@@ -6,6 +6,8 @@ export default function DisclaimerModal() {
   useEffect(() => {
     const hasSeenDisclaimer = localStorage.getItem('hasSeenDisclaimer');
     if (!hasSeenDisclaimer) {
+      // One-time localStorage gate; intentionally shown on first mount.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShow(true);
     }
   }, []);

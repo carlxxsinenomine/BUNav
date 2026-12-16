@@ -1,79 +1,66 @@
-import { useState, useRef } from 'react';
-import mapboxgl from 'mapbox-gl';
+import { useState, useRef } from 'react'
+import mapboxgl from 'mapbox-gl'
+import { useServices } from '../app/useServices'
+import { placePoi } from '../domain/useCases/placePoi'
 
-export function usePoi(API_URL, mapRef, showSnackbar, setSelectedBuilding, setIsSavedBuilding, setShowBuildingModal) {
-  const [tapPoiMode, setTapPoiMode] = useState(false);
-  const tapPoiModeRef = useRef(false);
-  const [showPoiModal, setShowPoiModal] = useState(false);
-  const [pendingPoiCoords, setPendingPoiCoords] = useState(null);
-  const [poiInput, setPoiInput] = useState({ label: '', color: '#f59e0b' });
-  const [customPois, setCustomPois] = useState([]);
-  const poiMarkersRef = useRef([]);
+export function usePoi(
+  mapRef,
+  showSnackbar,
+  setSelectedBuilding,
+  setIsSavedBuilding,
+  setShowBuildingModal
+) {
+  const { placeRepository } = useServices()
+  const [tapPoiMode, setTapPoiMode] = useState(false)
+  const tapPoiModeRef = useRef(false)
+  const [showPoiModal, setShowPoiModal] = useState(false)
+  const [pendingPoiCoords, setPendingPoiCoords] = useState(null)
+  const [poiInput, setPoiInput] = useState({ label: '', color: '#f59e0b' })
+  const [customPois, setCustomPois] = useState([])
+  const poiMarkersRef = useRef([])
 
   const handleToggleTapPoiMode = () => {
-    const next = !tapPoiMode;
-    setTapPoiMode(next);
-    tapPoiModeRef.current = next;
+    const next = !tapPoiMode
+    setTapPoiMode(next)
+    tapPoiModeRef.current = next
     if (mapRef.current) {
-      mapRef.current.getCanvas().style.cursor = next ? 'crosshair' : '';
+      mapRef.current.getCanvas().style.cursor = next ? 'crosshair' : ''
     }
     if (next) {
-      showSnackbar('Tap anywhere on the map to place a point of interest.', 'info', 3000);
+      showSnackbar('Tap anywhere on the map to place a point of interest.', 'info', 3000)
     }
-  };
+  }
 
   const handlePoiModalConfirm = async () => {
     if (!pendingPoiCoords || !poiInput.label.trim()) {
-      showSnackbar('Please enter a label.', 'error');
-      return;
+      showSnackbar('Please enter a label.', 'error')
+      return
     }
 
-    const id = `custom_poi_${Date.now()}`;
-    const newPoi = {
-      id,
-      label: poiInput.label.trim(),
+    const { poi, persisted } = await placePoi({
+      placeRepository,
+      label: poiInput.label,
       color: poiInput.color,
       lng: pendingPoiCoords[0],
       lat: pendingPoiCoords[1],
-    };
+    })
 
-    const geojsonFeature = {
-      id,
-      type: "Feature",
-      properties: {
-        label: newPoi.label,
-        color: newPoi.color
-      },
-      geometry: {
-        type: "Point",
-        coordinates: [newPoi.lng, newPoi.lat]
-      }
-    };
-
-    try {
-      const res = await fetch(`${API_URL}/college-poi`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feature: geojsonFeature })
-      });
-      if (!res.ok) throw new Error('Failed to save POI to database');
-    } catch (err) {
-      console.error('Error saving POI:', err);
-      showSnackbar('Warning: Failed to save POI to database. It will only be visible locally.', 'error');
+    if (!persisted) {
+      showSnackbar('Warning: Failed to save POI to database. It will only be visible locally.', 'error')
     }
 
-    // --- Build marker DOM ---
-    const wrapper = document.createElement('div');
+    // --- Build marker DOM (unchanged presentation) ---
+    const wrapper = document.createElement('div')
     wrapper.style.cssText = `
       position: relative;
       width: 36px;
       height: 50px;
       cursor: pointer;
-    `;
-    wrapper.title = poiInput.label;
+    `
+    wrapper.title = poi.label
 
-    const labelEl = document.createElement('div');
-    labelEl.innerText = poiInput.label.trim();
+    const labelEl = document.createElement('div')
+    labelEl.innerText = poi.label
     labelEl.style.cssText = `
       position: absolute;
       bottom: 100%;
@@ -81,7 +68,7 @@ export function usePoi(API_URL, mapRef, showSnackbar, setSelectedBuilding, setIs
       transform: translateX(-50%);
       margin-bottom: 4px;
       background: white;
-      color: ${poiInput.color};
+      color: ${poi.color};
       font-size: 11px;
       font-weight: 700;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -89,11 +76,11 @@ export function usePoi(API_URL, mapRef, showSnackbar, setSelectedBuilding, setIs
       border-radius: 6px;
       white-space: nowrap;
       box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-      border: 1.5px solid ${poiInput.color};
+      border: 1.5px solid ${poi.color};
       pointer-events: none;
-    `;
+    `
 
-    const pinEl = document.createElement('div');
+    const pinEl = document.createElement('div')
     pinEl.style.cssText = `
       position: absolute;
       bottom: 0;
@@ -102,55 +89,61 @@ export function usePoi(API_URL, mapRef, showSnackbar, setSelectedBuilding, setIs
       height: 36px;
       border-radius: 50% 50% 50% 0;
       transform: rotate(-45deg);
-      background-color: ${poiInput.color};
+      background-color: ${poi.color};
       border: 3px solid white;
       box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-    `;
+    `
 
-    wrapper.appendChild(labelEl);
-    wrapper.appendChild(pinEl);
+    wrapper.appendChild(labelEl)
+    wrapper.appendChild(pinEl)
 
     const marker = new mapboxgl.Marker({ element: wrapper, anchor: 'bottom' })
-      .setLngLat(pendingPoiCoords)
-      .addTo(mapRef.current);
+      .setLngLat([poi.lng, poi.lat])
+      .addTo(mapRef.current)
 
     wrapper.addEventListener('click', () => {
       setSelectedBuilding({
-        properties: { name: newPoi.label, label: newPoi.label },
-        geometry: { type: 'Point', coordinates: [newPoi.lng, newPoi.lat] }
-      });
-      setIsSavedBuilding(true);
-      setShowBuildingModal(true);
-    });
+        properties: { name: poi.label, label: poi.label },
+        geometry: { type: 'Point', coordinates: [poi.lng, poi.lat] },
+      })
+      setIsSavedBuilding(true)
+      setShowBuildingModal(true)
+    })
 
-    poiMarkersRef.current.push({ id, marker });
-    setCustomPois(prev => [...prev, newPoi]);
+    poiMarkersRef.current.push({ id: poi.id, marker })
+    setCustomPois((prev) => [...prev, poi])
 
-    setShowPoiModal(false);
-    setPendingPoiCoords(null);
-    setPoiInput({ label: '', color: '#f59e0b' });
+    setShowPoiModal(false)
+    setPendingPoiCoords(null)
+    setPoiInput({ label: '', color: '#f59e0b' })
 
-    setTapPoiMode(false);
-    tapPoiModeRef.current = false;
-    if (mapRef.current) mapRef.current.getCanvas().style.cursor = '';
+    setTapPoiMode(false)
+    tapPoiModeRef.current = false
+    if (mapRef.current) mapRef.current.getCanvas().style.cursor = ''
 
-    showSnackbar(`"${newPoi.label}" placed on the map!`, 'success');
-  };
+    showSnackbar(`"${poi.label}" placed on the map!`, 'success')
+  }
 
   const handlePoiModalCancel = () => {
-    setShowPoiModal(false);
-    setPendingPoiCoords(null);
-  };
+    setShowPoiModal(false)
+    setPendingPoiCoords(null)
+  }
 
   return {
-    tapPoiMode, setTapPoiMode, tapPoiModeRef,
-    showPoiModal, setShowPoiModal,
-    pendingPoiCoords, setPendingPoiCoords,
-    poiInput, setPoiInput,
-    customPois, setCustomPois,
+    tapPoiMode,
+    setTapPoiMode,
+    tapPoiModeRef,
+    showPoiModal,
+    setShowPoiModal,
+    pendingPoiCoords,
+    setPendingPoiCoords,
+    poiInput,
+    setPoiInput,
+    customPois,
+    setCustomPois,
     poiMarkersRef,
     handleToggleTapPoiMode,
     handlePoiModalConfirm,
-    handlePoiModalCancel
-  };
+    handlePoiModalCancel,
+  }
 }

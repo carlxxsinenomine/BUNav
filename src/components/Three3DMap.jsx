@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
 import MapboxDraw from '@mapbox/mapbox-gl-draw'
 import 'mapbox-gl/dist/mapbox-gl.css'
@@ -6,8 +6,9 @@ import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css'
 import SearchBar from './SearchBar'
 import Snackbar from './Snackbar'
 import { Analytics } from "@vercel/analytics/react"
-import { track } from '@vercel/analytics/react'
-import { getDistance, findClosestCoordIndex, getBoundsFromCoordinates, getBuildingCenterCoordinates } from '../utils/geoUtils'
+import { getBuildingCenterCoordinates } from '../domain/entities/geo'
+import { showSearchMarker, clearSearchMarker } from '../infrastructure/mapbox/mapboxMap'
+import { formatSharedDescription } from '../domain/useCases/shareLocation'
 import MapToolbar from './MapToolbar'
 import NavigationPanel from './NavigationPanel'
 import AppInfoModal from './AppInfoModal'
@@ -21,9 +22,7 @@ import { useSnackbar } from '../hooks/useSnackbar'
 import { useBuildingSelection } from '../hooks/useBuildingSelection'
 import { useBuildingInfo } from '../hooks/useBuildingInfo'
 import { usePoi } from '../hooks/usePoi'
-
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_API_KEY
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { useMapData } from '../hooks/useMapData'
 
 export default function Map() {
   const containerRef = useRef(null)
@@ -34,8 +33,12 @@ export default function Map() {
 
   // State
   const [error, setError] = useState(null)
-  const [coloredBuildings, setColoredBuildings] = useState([])
-  const [hiddenIds, setHiddenIds] = useState([])
+
+  // --- MAP DATA (loaded through the repository port) ---
+  const {
+    coloredBuildings, setColoredBuildings, hiddenIds,
+    poiList, fetchBuildings, fetchCampuses, fetchCollegePoi,
+  } = useMapData(setError)
 
   // Custom Toolbar State
   const [is3DMode, setIs3DMode] = useState(true)
@@ -44,8 +47,7 @@ export default function Map() {
   // Location State
   const [isLocationEnabled, setIsLocationEnabled] = useState(false);
 
-  // POI List State
-  const [poiList, setPoiList] = useState([]);
+  // POI List State (poiList comes from useMapData)
   const [hiddenPoiLabels, setHiddenPoiLabels] = useState(new Set());
 
   // Location Share State
@@ -58,19 +60,22 @@ export default function Map() {
   const { snackbarOpen, snackbarMessage, snackbarVariant, showSnackbar, handleSnackbarClose } = useSnackbar();
 
   const {
-    isSavedBuilding, setIsSavedBuilding,
+    setIsSavedBuilding,
     showBuildingModal, setShowBuildingModal,
-    buildingInput, setBuildingInput,
+    setBuildingInput,
     selectedBuilding, setSelectedBuilding,
     popupPos, setPopupPos
   } = useBuildingSelection();
 
+  // Building Info modal is temporarily disabled; values are retained for its return.
+  /* eslint-disable no-unused-vars */
   const {
     showBuildingInfoModal, setShowBuildingInfoModal,
     buildingInfoInput, setBuildingInfoInput,
     selectedBuildingForInfo, setSelectedBuildingForInfo,
     savingInfo, handleSaveBuildingInfo
-  } = useBuildingInfo(API_URL, setColoredBuildings, showSnackbar);
+  } = useBuildingInfo(setColoredBuildings, showSnackbar);
+  /* eslint-enable no-unused-vars */
 
   const {
     tapPoiMode, tapPoiModeRef,
@@ -82,7 +87,7 @@ export default function Map() {
     handleToggleTapPoiMode,
     handlePoiModalConfirm,
     handlePoiModalCancel
-  } = usePoi(API_URL, mapRef, showSnackbar, setSelectedBuilding, setIsSavedBuilding, setShowBuildingModal);
+  } = usePoi(mapRef, showSnackbar, setSelectedBuilding, setIsSavedBuilding, setShowBuildingModal);
 
   const [userLocation, setUserLocation] = useState(null)
   const [currentLocation, setCurrentLocation] = useState(null)
@@ -91,7 +96,6 @@ export default function Map() {
     navigationMode,
     isNavMinimized,
     setIsNavMinimized,
-    route,
     directions,
     currentStep,
     routingProfile,
@@ -107,36 +111,15 @@ export default function Map() {
   // --- API FUNCTIONS START ---
 
   const loadBuildingsGeoJSON = async () => {
-    try {
-      const response = await fetch(`${API_URL}/buildings`)
-      if (!response.ok) throw new Error('Failed to load buildings from database')
-
-      const geojson = await response.json()
-
-      if (geojson?.type === 'FeatureCollection' && geojson.features?.length) {
-        setColoredBuildings(geojson.features)
-
-        const idsToHide = geojson.features
-          .map(f => f.properties?.original_id)
-          .filter(id => id !== undefined && id !== null)
-
-        setHiddenIds(idsToHide)
-      }
-    } catch (err) {
-      console.error('Error loading buildings:', err)
-      setError('Failed to connect to database for buildings')
-    }
+    await fetchBuildings()
   }
 
 
   const loadCampusesGeoJSON = async () => {
     try {
-      const response = await fetch(`${API_URL}/campuses`)
-      if (!response.ok) throw new Error('Failed to load campuses from database')
+      const geojson = await fetchCampuses()
 
-      const geojson = await response.json()
-
-      if (!geojson || geojson.type !== 'FeatureCollection') return
+      if (!geojson) return
 
       mapRef.current.addSource('campuses-source', {
         type: 'geojson',
@@ -219,13 +202,8 @@ export default function Map() {
 
   const loadCollegePOIGeoJSON = async () => {
     try {
-      const response = await fetch(`${API_URL}/college-poi`)
-      if (!response.ok) throw new Error('Failed to load college_poi from database')
-
-      const geojson = await response.json()
-      if (!geojson || geojson.type !== 'FeatureCollection') return
-
-      setPoiList(geojson.features.map(f => ({ ...f, category: f.properties.category || 'Points of Interest' })))
+      const geojson = await fetchCollegePoi()
+      if (!geojson) return
 
       mapRef.current.addSource('college-poi-source', {
         type: 'geojson',
@@ -290,6 +268,37 @@ export default function Map() {
 
 
   // --- API FUNCTIONS END ---
+
+  const handleDrawComplete = () => {
+    const data = drawRef.current.getAll()
+    const lastFeature = data.features[data.features.length - 1]
+
+    if (lastFeature && lastFeature.geometry.type === 'Point' && !lastFeature.properties?.label) {
+      const label = prompt('Enter a label/name for this location:')
+      if (label) {
+        drawRef.current.setFeatureProperty(lastFeature.id, 'label', label)
+      }
+    }
+  }
+
+  const zoomToCampus = (feature) => {
+    if (!mapRef.current || !feature?.geometry?.coordinates) return
+
+    const currentZoom = mapRef.current.getZoom()
+
+    if (currentZoom >= CAMPUS_ZOOM_LEVEL) return
+
+    const bounds = new mapboxgl.LngLatBounds()
+    const polygon = feature.geometry.coordinates[0]
+
+    polygon.forEach(coord => bounds.extend(coord))
+
+    mapRef.current.fitBounds(bounds, {
+      padding: 80,
+      duration: 1000,
+      maxZoom: 16,
+    })
+  }
 
   // --- MAP INITIALIZATION ---
   useEffect(() => {
@@ -562,53 +571,13 @@ export default function Map() {
     });
   }, [hiddenPoiLabels, customPois]);
 
-
-
-  const handleDrawComplete = () => {
-    const data = drawRef.current.getAll()
-    const lastFeature = data.features[data.features.length - 1]
-
-    if (lastFeature && lastFeature.geometry.type === 'Point' && !lastFeature.properties?.label) {
-      const label = prompt('Enter a label/name for this location:')
-      if (label) {
-        drawRef.current.setFeatureProperty(lastFeature.id, 'label', label)
-      }
-    }
-  }
-
-  const zoomToCampus = (feature) => {
-    if (!mapRef.current || !feature?.geometry?.coordinates) return
-
-    const currentZoom = mapRef.current.getZoom()
-
-    if (currentZoom >= CAMPUS_ZOOM_LEVEL) return
-
-    const bounds = new mapboxgl.LngLatBounds()
-    const polygon = feature.geometry.coordinates[0]
-
-    polygon.forEach(coord => bounds.extend(coord))
-
-    mapRef.current.fitBounds(bounds, {
-      padding: 80,
-      duration: 1000,
-      maxZoom: 16,
-    })
-  }
-
-
-
-
-
   const handleSearchSelect = (suggestion) => {
     if (!mapRef.current) return
 
     const { type, coordinates, data } = suggestion
 
     // Remove existing search marker if any
-    if (mapRef.current.getLayer('search-marker')) {
-      mapRef.current.removeLayer('search-marker')
-      mapRef.current.removeSource('search-marker')
-    }
+    clearSearchMarker(mapRef.current)
 
     if (type === 'gate' || type === 'point') {
       mapRef.current.flyTo({
@@ -618,25 +587,7 @@ export default function Map() {
         duration: 1500,
       })
 
-      mapRef.current.addSource('search-marker', {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: coordinates },
-        },
-      })
-      mapRef.current.addLayer({
-        id: 'search-marker',
-        type: 'circle',
-        source: 'search-marker',
-        paint: {
-          'circle-radius': 12,
-          'circle-color': '#EF4444',
-          'circle-stroke-width': 3,
-          'circle-stroke-color': '#fff',
-          'circle-opacity': 0.8
-        },
-      })
+      showSearchMarker(mapRef.current, coordinates)
 
     } else if (type === 'building') {
       try {
@@ -719,25 +670,7 @@ export default function Map() {
         mapRef.current.off('resize', onMove)
       }
     }
-  }, [showBuildingModal, selectedBuilding, mapRef.current])
-
-  // --- BUTTON STYLE ---
-  const toolButtonStyle = {
-    width: '45px',
-    height: '45px',
-    backgroundColor: 'white',
-    borderRadius: '8px',
-    border: 'none',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#374151',
-    fontWeight: '600',
-    fontSize: '18px',
-    transition: 'background-color 0.2s, transform 0.1s',
-  };
+  }, [showBuildingModal, selectedBuilding, mapRef])
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' }}>
@@ -755,29 +688,9 @@ export default function Map() {
           if (!mapRef.current) return
           const coords = [lngLat.lng, lngLat.lat]
 
-          // Remove existing search-marker if any
-          if (mapRef.current.getLayer('search-marker')) {
-            mapRef.current.removeLayer('search-marker')
-            mapRef.current.removeSource('search-marker')
-          }
-
-          // Add a purple pin on the map
-          mapRef.current.addSource('search-marker', {
-            type: 'geojson',
-            data: { type: 'Feature', geometry: { type: 'Point', coordinates: coords } },
-          })
-          mapRef.current.addLayer({
-            id: 'search-marker',
-            type: 'circle',
-            source: 'search-marker',
-            paint: {
-              'circle-radius': 12,
-              'circle-color': '#6366f1',
-              'circle-stroke-width': 3,
-              'circle-stroke-color': '#fff',
-              'circle-opacity': 0.9
-            },
-          })
+          // Remove existing search-marker if any, then add a purple pin
+          clearSearchMarker(mapRef.current)
+          showSearchMarker(mapRef.current, coords, { color: '#6366f1', opacity: 0.9 })
 
           // Fly to the location
           mapRef.current.flyTo({ center: coords, zoom: 17, pitch: 50, duration: 1500 })
@@ -788,7 +701,7 @@ export default function Map() {
             geometry: { type: 'Point', coordinates: coords },
             properties: {
               name: `Shared Location`,
-              description: `${lngLat.lat.toFixed(6)}, ${lngLat.lng.toFixed(6)}`,
+              description: formatSharedDescription(lngLat),
             },
           }
           setSelectedBuilding(sharedFeature)

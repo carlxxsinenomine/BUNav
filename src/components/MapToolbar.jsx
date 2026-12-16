@@ -18,6 +18,8 @@ const btn = {
   flexShrink: 0,
 };
 
+/* Kept for caller compatibility; the POI-mode toggle is currently not rendered. */
+/* eslint-disable no-unused-vars */
 export default function MapToolbar({
   onZoomIn,
   onZoomOut,
@@ -34,6 +36,7 @@ export default function MapToolbar({
   tapPoiMode,
   locationShareEnabled,
 }) {
+  /* eslint-enable no-unused-vars */
   const [expanded, setExpanded] = useState(true);
 
   return (
