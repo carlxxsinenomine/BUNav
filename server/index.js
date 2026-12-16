@@ -43,6 +43,10 @@ app.get("/", (_req, res) => {
 let connectionPromise = null;
 
 export function connectDatabase() {
+  if (!env.MONGODB_URI) {
+    console.error("❌ MONGODB_URI is not set. Set it in the backend Vercel project (and in local .env).");
+    return Promise.resolve();
+  }
   if (!connectionPromise) {
     connectionPromise = mongoose
       .connect(env.MONGODB_URI, { dbName: env.DATABASE_NAME })

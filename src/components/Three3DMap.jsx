@@ -468,19 +468,18 @@ export default function Map() {
   useEffect(() => {
     if (!mapRef.current || !mapRef.current.getLayer('3d-buildings')) return;
 
-    // Expression syntax must be used consistently: a legacy filter here makes
-    // Mapbox parse the whole combined filter as legacy, which rejects ['id'].
-    const baseFilter = ['==', ['get', 'extrude'], 'true'];
+    // Use expression-only operators (`match`, `!`) so Mapbox cannot mistake
+    // the combined filter for deprecated legacy filter syntax.
+    const extrudable = ['match', ['get', 'extrude'], 'true', true, false];
 
     if (hiddenIds.length > 0) {
-      const newFilter = [
+      mapRef.current.setFilter('3d-buildings', [
         'all',
-        baseFilter,
-        ['!in', ['id'], ['literal', hiddenIds]]
-      ];
-      mapRef.current.setFilter('3d-buildings', newFilter);
+        extrudable,
+        ['!', ['in', ['id'], ['literal', hiddenIds]]],
+      ]);
     } else {
-      mapRef.current.setFilter('3d-buildings', baseFilter);
+      mapRef.current.setFilter('3d-buildings', extrudable);
     }
   }, [hiddenIds]);
 
